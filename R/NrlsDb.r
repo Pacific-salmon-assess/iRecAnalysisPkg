@@ -1,4 +1,3 @@
-
 #' Setup NRLS Database Connection
 #'
 #' Gets log-in information and sets up a connection to Oracle.
@@ -62,8 +61,7 @@ getNrlsLicences <- function(db_conn, lic_year) {
     dbGetQuery(db_conn, sql) %>%
     as_tibble() %>%
     select_all(tolower) %>%
-    mutate_at(c("lic_year", "survey_definition_id"),
-              as.integer) %>%
+    mutate_at(c("lic_year", "survey_definition_id"), as.integer) %>%
     mutate_at(
       c(
         "start_dt",
@@ -95,17 +93,21 @@ getNrlsLicences <- function(db_conn, lic_year) {
 #'
 #' @export
 #'
-refreshNrlsLicenceFile <- function(lic_year,
-                                   config = NULL,
-                                   irec_dir_root = getiRecAnalysisDir(),
-                                   password = NULL) {
+refreshNrlsLicenceFile <- function(
+  lic_year,
+  config = NULL,
+  irec_dir_root = getiRecAnalysisDir(),
+  password = NULL
+) {
   if (is.null(config)) {
     config <-
       loadAnalysisYearConfig(lic_year, irec_dir_root = irec_dir_root)
   }
 
-  if (is.null(config$nrls_user_name) |
-      is.null(config$nrls_db_conn)) {
+  if (
+    is.null(config$nrls_user_name) |
+      is.null(config$nrls_db_conn)
+  ) {
     stop(
       "To refers the NRLS licence file the nrls_user_name and nrls_db_conn must be set in the year_config.yml"
     )
@@ -150,7 +152,15 @@ refreshNrlsLicenceFile <- function(lic_year,
   print(glue(
     "Writing {nrow(lic_df)} licence records to: {config$licence_filename}"
   ))
+
+  # Save licence data in CSV format
   writeProtectedCsv(lic_df, config$licence_filename)
+
+  # Save licence data in RDS format
+  saveRDS(
+    lic_df,
+    file = sub("\\.csv$", ".rds", config$licence_filename, ignore.case = TRUE)
+  )
 
   dbDisconnect(db_conn)
 
@@ -176,14 +186,15 @@ refreshNrlsLicenceFile <- function(lic_year,
 #' @importFrom purrr map_chr
 #' @importFrom stringr str_sub
 #'
-loadNrlsLicenceFile <- function(licence_filename,
-                                lic_start_date,
-                                lic_end_date) {
+loadNrlsLicenceFile <- function(
+  licence_filename,
+  lic_start_date,
+  lic_end_date
+) {
   lic_data <-
     read_csv(licence_filename) %>%
     select_all(tolower) %>%
-    mutate_at(c("lic_year", "survey_definition_id"),
-              as.integer) %>%
+    mutate_at(c("lic_year", "survey_definition_id"), as.integer) %>%
     select(
       full_licence_id,
       start_date = start_dt,
@@ -196,10 +207,14 @@ loadNrlsLicenceFile <- function(licence_filename,
       lic_year,
       fisher_id
     ) |>
-    mutate(term_length = if_else(grepl("[0-9]", substr(lic_type_cat_code, 2, 2)),
-                                 substr(lic_type_cat_code, 2, 2),
-                                 NA_character_),
-           term_length = as.integer(term_length))
+    mutate(
+      term_length = if_else(
+        grepl("[0-9]", substr(lic_type_cat_code, 2, 2)),
+        substr(lic_type_cat_code, 2, 2),
+        NA_character_
+      ),
+      term_length = as.integer(term_length)
+    )
 
   #fix licence records that have bad start dates.  This seems to only be
   # is term licences, so back calculate from expiry date.
@@ -208,13 +223,13 @@ loadNrlsLicenceFile <- function(licence_filename,
     lic_data |>
     filter(lubridate::year(start_date) < lic_year)
 
-  if(nrow(bad_start_year_df)) {
+  if (nrow(bad_start_year_df)) {
     #check that there is no non-term licences with bad start dates
     unfixed_start_year_df <-
       bad_start_year_df |>
       filter(is.na(term_length))
 
-    if(nrow(unfixed_start_year_df)) {
+    if (nrow(unfixed_start_year_df)) {
       addLogMessages(
         "ERROR - {nrow(unfixed_start_year_df)} licences currently are unfixed start dates."
       )
@@ -227,25 +242,32 @@ loadNrlsLicenceFile <- function(licence_filename,
 
   lic_data <-
     lic_data |>
-    mutate(start_date = if_else(lubridate::year(start_date) >= lic_year,
-                                lubridate::as_date(start_date),
-                                expiry_date - coalesce(term_length, 0) + 1),
-           term_length = NULL,
-           expiry_date = NULL)
+    mutate(
+      start_date = if_else(
+        lubridate::year(start_date) >= lic_year,
+        lubridate::as_date(start_date),
+        expiry_date - coalesce(term_length, 0) + 1
+      ),
+      term_length = NULL,
+      expiry_date = NULL
+    )
 
   #Parse the partial licence ID, because some historic survey results use it
   lic_split_char <- "-"
   lic_data <-
     lic_data %>%
-    mutate(licence_id = map_chr(strsplit(full_licence_id, lic_split_char),
-                                function(x) {
-                                  if (length(x) >= 4) {
-                                    return(as.character(as.integer(x[4])))
-                                  } else {
-                                    return(paste(x, collapse = lic_split_char))
-                                  }
-                                }))
-
+    mutate(
+      licence_id = map_chr(
+        strsplit(full_licence_id, lic_split_char),
+        function(x) {
+          if (length(x) >= 4) {
+            return(as.character(as.integer(x[4])))
+          } else {
+            return(paste(x, collapse = lic_split_char))
+          }
+        }
+      )
+    )
 
   #The Licence pre start date is one month before licence start date because licences
   #can be purchased typically up to a month before the licence start date
@@ -253,7 +275,7 @@ loadNrlsLicenceFile <- function(licence_filename,
 
   #Licences on sale at most 1 month before licence year: lic_start_date - months(1)
   #If the licence purchase date is invalid (not in licence year), then set to NA and use the start date
-  lic_data  %<>%
+  lic_data %<>%
     mutate(
       purchase_date = if_else(
         purchase_date < lic_pre_start_date |
@@ -278,10 +300,8 @@ loadNrlsLicenceFile <- function(licence_filename,
     lic_data %>%
     tally(
       !is.na(stamp_purchase_date) &
-        (
-          stamp_purchase_date < lic_pre_start_date |
-            stamp_purchase_date > lic_end_date
-        )
+        (stamp_purchase_date < lic_pre_start_date |
+          stamp_purchase_date > lic_end_date)
     ) %>%
     pull()
 
@@ -294,7 +314,7 @@ loadNrlsLicenceFile <- function(licence_filename,
         stamp_purchase_date = case_when(
           is.na(stamp_purchase_date) ~ as_date(NA),
           stamp_purchase_date < lic_pre_start_date |
-            stamp_purchase_date > lic_end_date  ~ start_date,
+            stamp_purchase_date > lic_end_date ~ start_date,
           TRUE ~ stamp_purchase_date
         )
       )
@@ -305,24 +325,28 @@ loadNrlsLicenceFile <- function(licence_filename,
     filter(fisher_id != 1)
 
   if (nrow(lic_data) < all_lic_total) {
-    addLogMessages("{all_lic_total - nrow(lic_data)} licences were dropped as unsold (fisher ID = 1)")
+    addLogMessages(
+      "{all_lic_total - nrow(lic_data)} licences were dropped as unsold (fisher ID = 1)"
+    )
   }
 
   lic_data %<>%
     mutate(start_date = pmax(start_date, purchase_date, na.rm = TRUE))
 
   blank_lic_lines <-
-    count(lic_data, wt = is.na(lic_type_cat_code) |
-            lic_type_cat_code == "")
+    count(
+      lic_data,
+      wt = is.na(lic_type_cat_code) |
+        lic_type_cat_code == ""
+    )
 
-  addLogMessages("Number of blank records in the licence file: {pull(blank_lic_lines)}")
-
+  addLogMessages(
+    "Number of blank records in the licence file: {pull(blank_lic_lines)}"
+  )
 
   full_lic_total <- nrow(lic_data)
   lic_data <-
-    filter(lic_data,
-           lic_start_date <= start_date,
-           start_date <= lic_end_date)
+    filter(lic_data, lic_start_date <= start_date, start_date <= lic_end_date)
 
   drop_lic_total <- full_lic_total - nrow(lic_data)
   if (drop_lic_total > 0) {
@@ -332,8 +356,7 @@ loadNrlsLicenceFile <- function(licence_filename,
   }
 
   lic_data <-
-    filter(lic_data,
-           !is.na(lic_type_cat_code) & lic_type_cat_code != "")
+    filter(lic_data, !is.na(lic_type_cat_code) & lic_type_cat_code != "")
 
   addLogMessages("Number of records in the licence file: {nrow(lic_data)}")
 
@@ -343,7 +366,6 @@ loadNrlsLicenceFile <- function(licence_filename,
       res_status_chr = str_sub(lic_type_cat_code, end = 1),
       age_status_chr = str_sub(lic_type_cat_code, start = 3, end = 3)
     )
-
 
   family_lic_total <-
     lic_data %>%
@@ -404,7 +426,8 @@ loadNrlsLicenceFile <- function(licence_filename,
     mutate(
       res_status_chr = NULL,
       age_status_chr = NULL,
-      lic_type_chr = str_sub(lic_type_cat_code, 2, 2)) %>%
+      lic_type_chr = str_sub(lic_type_cat_code, 2, 2)
+    ) %>%
     mutate(
       licence_type = case_when(
         lic_type_chr == "A" ~ LicTypeAnnual,
@@ -437,7 +460,7 @@ loadNrlsLicenceFile <- function(licence_filename,
   }
 
   lic_data <-
-    select(lic_data,-lic_type_chr)
+    select(lic_data, -lic_type_chr)
 
   return(lic_data)
 }
