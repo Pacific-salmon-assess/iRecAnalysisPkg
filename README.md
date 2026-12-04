@@ -8,6 +8,9 @@
 
 The iRecAnalysisPkg supports the processing and analysis of recreational fishing effort and catch data collected through the Internet Recreational Effort and Catch (iREC) survey of tidal waters recreational fishing licence holders in British Columbia.
 
+The iREC survey is conducted by Fisheries and Oceans Canada (DFO) to estimate recreational fishing effort and catch in British Columbia's tidal waters.
+
+
 For the latest notes on package modifications check the [NEWS Page](https://github.com/Pacific-salmon-assess/iRecAnalysisPkg/blob/master/NEWS.md)
 
 ## Installation
