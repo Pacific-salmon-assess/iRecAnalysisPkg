@@ -6,7 +6,7 @@
 [![R-CMD-check](https://github.com/Pacific-salmon-assess/iRecAnalysisPkg/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/Pacific-salmon-assess/iRecAnalysisPkg/actions/workflows/R-CMD-check.yaml)
 <!-- badges: end -->
 
-The goal of iRecAnalysisPkg is to analyse the results of catch reporting from the internet survey of recreational licence holders.
+The iRecAnalysisPkg supports the processing and analysis of recreational fishing effort and catch data collected through the Internet Recreational Effort and Catch (iREC) survey of tidal waters recreational fishing licence holders in British Columbia.
 
 For the latest notes on package modifications check the [NEWS Page](https://github.com/Pacific-salmon-assess/iRecAnalysisPkg/blob/master/NEWS.md)
 
