@@ -8,7 +8,8 @@ refreshNrlsLicenceFile(
   lic_year,
   config = NULL,
   irec_dir_root = getiRecAnalysisDir(),
-  password = NULL
+  password = NULL,
+  progress = function(value, detail) NULL
 )
 }
 \arguments{
@@ -19,6 +20,8 @@ refreshNrlsLicenceFile(
 \item{irec_dir_root}{Root directory that contains iRec Analysis}
 
 \item{password}{The password used to connect with the NRLS database}
+
+\item{progress}{Optional callback function for reporting progress}
 }
 \value{
 File name that was refreshed

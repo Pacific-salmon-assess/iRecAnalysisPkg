@@ -85,6 +85,7 @@ getNrlsLicences <- function(db_conn, lic_year) {
 #' @param config Licence year configuration list
 #' @param irec_dir_root Root directory that contains iRec Analysis
 #' @param password The password used to connect with the NRLS database
+#' @param progress Optional callback function for reporting progress
 #'
 #' @return File name that was refreshed
 #'
@@ -97,8 +98,12 @@ refreshNrlsLicenceFile <- function(
   lic_year,
   config = NULL,
   irec_dir_root = getiRecAnalysisDir(),
-  password = NULL
+  password = NULL,
+  progress = function(value, detail) NULL
 ) {
+  # Progress: 5%
+  progress(0.05, "Loading configuration...")
+
   if (is.null(config)) {
     config <-
       loadAnalysisYearConfig(lic_year, irec_dir_root = irec_dir_root)
@@ -109,25 +114,39 @@ refreshNrlsLicenceFile <- function(
       is.null(config$nrls_db_conn)
   ) {
     stop(
-      "To refers the NRLS licence file the nrls_user_name and nrls_db_conn must be set in the year_config.yml"
+      "To refresh the NRLS licence file the nrls_user_name and nrls_db_conn must be set in the year_config.yml"
     )
   }
 
   if (is.null(config$licence_filename)) {
     stop(
-      "To refers the NRLS licence file the licence_filename must be set in the year_config.yml"
+      "To refresh the NRLS licence file the licence_filename must be set in the year_config.yml"
     )
   }
+
+  # Progress: 10%
+  progress(0.10, "Connecting to NRLS database...")
 
   print("Connecting to NRLS Database")
   db_conn <-
     setupNrlsConn(config$nrls_user_name, config$nrls_db_conn, password)
 
-  print(glue("Retrieving to NRLS Licence records for {lic_year}"))
+  # Progress: 20%
+  progress(0.20, "Retrieving licence records...")
+
+  print(glue("Retrieving NRLS Licence records for {lic_year}"))
   lic_df <- getNrlsLicences(db_conn, lic_year)
 
+  # Progress: 70%
+  progress(
+    0.70,
+    glue(
+      "{format(nrow(lic_df), big.mark = ',')} records retrieved. Validating..."
+    )
+  )
+
   if (file_exists(config$licence_filename)) {
-    #check to see if there is any missing licence IDs compared against the previous file
+    # Check for missing licence IDs compared against the previous file
     missing_lic_id <-
       loadNrlsLicenceFile(
         config$licence_filename,
@@ -153,8 +172,14 @@ refreshNrlsLicenceFile <- function(
     "Writing {nrow(lic_df)} licence records to: {config$licence_filename}"
   ))
 
+  # Progress: 85%
+  progress(0.85, "Saving licence CSV...")
+
   # Save licence data in CSV format
   writeProtectedCsv(lic_df, config$licence_filename)
+
+  # Progress: 95%
+  progress(0.95, "Saving licence RDS...")
 
   # Save licence data in RDS format
   saveRDS(
@@ -164,9 +189,16 @@ refreshNrlsLicenceFile <- function(
 
   dbDisconnect(db_conn)
 
+  # Progress: 100%
+  progress(
+    1,
+    glue(
+      "{format(nrow(lic_df), big.mark = ',')} licence records successfully saved!"
+    )
+  )
+
   return(config$licence_filename)
 }
-
 #' Load NRLS Licence File
 #'
 #' The main method used to load the licence data from NRLS system. This function selects the
@@ -191,8 +223,28 @@ loadNrlsLicenceFile <- function(
   lic_start_date,
   lic_end_date
 ) {
+  # Determine corresponding RDS filename
+  rds_filename <- sub(
+    "\\.csv$",
+    ".rds",
+    licence_filename,
+    ignore.case = TRUE
+  )
+
+  # Prefer RDS when available
+  if (file.exists(rds_filename)) {
+    message("Reading licence data from RDS")
+    lic_data <- readRDS(rds_filename)
+  } else {
+    message("Reading licence data from CSV")
+    lic_data <- readr::read_csv(
+      licence_filename,
+      show_col_types = FALSE
+    )
+  }
+
   lic_data <-
-    read_csv(licence_filename) %>%
+    lic_data %>%
     select_all(tolower) %>%
     mutate_at(c("lic_year", "survey_definition_id"), as.integer) %>%
     select(
@@ -208,6 +260,15 @@ loadNrlsLicenceFile <- function(
       fisher_id
     ) |>
     mutate(
+      across(
+        c(
+          start_date,
+          expiry_date,
+          purchase_date,
+          stamp_purchase_date
+        ),
+        lubridate::as_date
+      ),
       term_length = if_else(
         grepl("[0-9]", substr(lic_type_cat_code, 2, 2)),
         substr(lic_type_cat_code, 2, 2),
