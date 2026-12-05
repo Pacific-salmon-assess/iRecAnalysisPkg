@@ -32,6 +32,49 @@ setupNrlsConn <- function(db_user_name, db_conn_text, db_pass = NULL) {
   return(db_conn)
 }
 
+#' Convert NRLS timestamps from Eastern to Pacific time
+#'
+#' Interprets NRLS timestamps as Eastern local time and converts
+#' them to Pacific time using R's time zone database.
+#' Historical and current time zone rules are applied according
+#' to the installed time zone database.
+#'
+#' @param x A POSIXct or POSIXlt vector containing NRLS timestamps
+#'   recorded in Eastern local time.
+#'
+#' @returns A date-time vector representing the same instants
+#'   in the America/Vancouver time zone.
+#'
+#' @export
+#'
+#' @examples
+#' x <- as.POSIXct("2026-07-01 01:30:00", tz = "UTC")
+#' convertNrlsToPacific(x)
+#'
+convertNrlsToPacific <- function(x) {
+  if (!inherits(x, "POSIXt")) {
+    stop("Input must contain POSIXct or POSIXlt timestamps.")
+  }
+
+  # Extract original NRLS clock values
+  clock_values <- format(
+    x,
+    format = "%Y-%m-%d %H:%M:%OS6"
+  )
+
+  # Interpret clock values as Eastern local time
+  eastern <- as.POSIXct(
+    clock_values,
+    format = "%Y-%m-%d %H:%M:%OS",
+    tz = "America/Toronto"
+  )
+
+  # Represent the same instant in Pacific time
+  attr(eastern, "tzone") <- "America/Vancouver"
+
+  return(eastern)
+}
+
 #' Get NRLS Licences
 #'
 #' Gets licence records from NRLS
@@ -46,36 +89,69 @@ setupNrlsConn <- function(db_user_name, db_conn_text, db_pass = NULL) {
 #' @importFrom lubridate as_date
 #'
 getNrlsLicences <- function(db_conn, lic_year) {
-  sql <-
-    glue(
-      "SELECT lic_year, lic_no as full_licence_id, survey_access_key, survey_definition_id, ",
-      "survey_start_dt, survey_end_dt, ",
-      "from_tz(CAST(survey_emailed_dtt AS TIMESTAMP), '+03:00') survey_emailed_dtt, ",
-      "from_tz(CAST(purchase_dtt AS TIMESTAMP), '+03:00') purchase_dtt, ",
-      "from_tz(CAST(stamp_purchase_dtt AS TIMESTAMP), '+03:00') stamp_purchase_dtt, ",
-      "start_dt, expiry_dt, lic_type_id, lic_type_cat_code, paper_yn, age_grp_id, fisher_id ",
-      "from NRLS.irec_survey_vw WHERE lic_year = {lic_year}"
-    )
+  sql <- glue::glue_sql(
+    "
+    SELECT
+      lic_year,
+      lic_no AS full_licence_id,
+      survey_access_key,
+      survey_definition_id,
+      survey_start_dt,
+      survey_end_dt,
+      survey_emailed_dtt,
+      purchase_dtt,
+      stamp_purchase_dtt,
+      start_dt,
+      expiry_dt,
+      lic_type_id,
+      lic_type_cat_code,
+      paper_yn,
+      age_grp_id,
+      fisher_id
+    FROM NRLS.irec_survey_vw
+    WHERE lic_year = {lic_year}
+    ",
+    .con = db_conn
+  )
 
-  nrls_lic_df <-
-    dbGetQuery(db_conn, sql) %>%
-    as_tibble() %>%
-    select_all(tolower) %>%
-    mutate_at(c("lic_year", "survey_definition_id"), as.integer) %>%
-    mutate_at(
-      c(
-        "start_dt",
-        "purchase_dtt",
-        "stamp_purchase_dtt",
-        "survey_start_dt",
-        "survey_end_dt"
+  DBI::dbGetQuery(db_conn, sql) |>
+    dplyr::as_tibble() |>
+    dplyr::rename_with(tolower) |>
+    dplyr::mutate(
+      # Standardize integer fields
+      dplyr::across(
+        c(lic_year, survey_definition_id),
+        as.integer
       ),
-      as_date
+
+      # Convert NRLS timestamps from Eastern to Pacific time
+      dplyr::across(
+        c(
+          survey_emailed_dtt,
+          purchase_dtt,
+          stamp_purchase_dtt
+        ),
+        convertNrlsToPacific
+      ),
+
+      # Extract Pacific calendar dates
+      dplyr::across(
+        c(purchase_dtt, stamp_purchase_dtt),
+        ~ as.Date(.x, tz = "America/Vancouver")
+      ),
+
+      # Standardize calendar dates without time zone conversion
+      dplyr::across(
+        c(
+          start_dt,
+          expiry_dt,
+          survey_start_dt,
+          survey_end_dt
+        ),
+        lubridate::as_date
+      )
     )
-
-  return(nrls_lic_df)
 }
-
 
 #' Refresh NRLS licence file
 #'
@@ -260,7 +336,7 @@ loadNrlsLicenceFile <- function(
       fisher_id
     ) |>
     mutate(
-      across(
+      dplyr::across(
         c(
           start_date,
           expiry_date,
