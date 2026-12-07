@@ -11,7 +11,7 @@ LicYears <-
 
 
 ui <- fluidPage(
-  titlePanel('iRec Survey Processing Interface'),
+  titlePanel('iRec Survey Analysis Interface'),
   sidebarPanel(
     selectInput('lic_year', 'Licence Year', LicYears),
     textInput("nrls_pw", "NRLS Password", ""),

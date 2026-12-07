@@ -21,7 +21,7 @@ Historical and current time zone rules are applied according
 to the installed time zone database.
 }
 \examples{
-x <- as.POSIXct("2026-07-01 01:30:00", tz = "UTC")
+x <- "2026-07-01 01:30:00"
 convertNrlsToPacific(x)
 
 }

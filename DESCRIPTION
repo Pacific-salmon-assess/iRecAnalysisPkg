@@ -1,5 +1,5 @@
 Package: iRecAnalysisPkg
-Title: Internet Recreational Catch Reporting Analysis Package
+Title: Internet Recreational Effort and Catch Analysis Package
 Version: 1.1.6
 Authors@R: c(
     person(given = "Nicholas",
@@ -11,8 +11,8 @@ Authors@R: c(
            family = "Yalcin",
            role = "ctb"))
 Description: This package is used to analyse data from the Internet
-    Recreational Effort and Catch (iREC) survey to produce estimates
-    of recreational fishing effort and kept and released catch.
+    Recreational Effort and Catch (iREC) survey to estimates of recreational fishing effort
+    and kept and released catch in British Columbia tidal waters.
 License: MIT + file LICENSE
 Encoding: UTF-8
 LazyData: true

@@ -48,24 +48,19 @@ setupNrlsConn <- function(db_user_name, db_conn_text, db_pass = NULL) {
 #' @export
 #'
 #' @examples
-#' x <- as.POSIXct("2026-07-01 01:30:00", tz = "UTC")
+#' x <- "2026-07-01 01:30:00"
 #' convertNrlsToPacific(x)
 #'
 convertNrlsToPacific <- function(x) {
-  if (!inherits(x, "POSIXt")) {
-    stop("Input must contain POSIXct or POSIXlt timestamps.")
+  if (!is.character(x)) {
+    stop("Input must contain character timestamps.")
   }
 
-  # Extract original NRLS clock values
-  clock_values <- format(
-    x,
-    format = "%Y-%m-%d %H:%M:%OS6"
-  )
-
-  # Interpret clock values as Eastern local time
+  # NRLS stores timestamps in Eastern local time.
+  # Interpret the original clock values as Eastern time.
   eastern <- as.POSIXct(
-    clock_values,
-    format = "%Y-%m-%d %H:%M:%OS",
+    x,
+    format = "%Y-%m-%d %H:%M:%S",
     tz = "America/Toronto"
   )
 
@@ -75,7 +70,7 @@ convertNrlsToPacific <- function(x) {
   return(eastern)
 }
 
-#' Get NRLS Licences
+#' GetRLS Licees
 #'
 #' Gets licence records from NRLS
 #'
@@ -88,6 +83,7 @@ convertNrlsToPacific <- function(x) {
 #' @importFrom DBI dbGetQuery
 #' @importFrom lubridate as_date
 #'
+#
 getNrlsLicences <- function(db_conn, lic_year) {
   sql <- glue::glue_sql(
     "
@@ -98,9 +94,15 @@ getNrlsLicences <- function(db_conn, lic_year) {
       survey_definition_id,
       survey_start_dt,
       survey_end_dt,
-      survey_emailed_dtt,
-      purchase_dtt,
-      stamp_purchase_dtt,
+      TO_CHAR(
+        survey_emailed_dtt, 'YYYY-MM-DD HH24:MI:SS'
+      ) AS survey_emailed_dtt,
+      TO_CHAR(
+        purchase_dtt, 'YYYY-MM-DD HH24:MI:SS'
+      ) AS purchase_dtt,
+      TO_CHAR(
+        stamp_purchase_dtt, 'YYYY-MM-DD HH24:MI:SS'
+      ) AS stamp_purchase_dtt,
       start_dt,
       expiry_dt,
       lic_type_id,
