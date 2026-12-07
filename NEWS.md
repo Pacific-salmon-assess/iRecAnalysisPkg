@@ -1,3 +1,19 @@
+# iRecAnalysisPkg 1.1.6
+
+## NRLS licence data
+* Updated timestamp conversion from Eastern to Pacific time.
+* Accounts for historical daylight saving time rules and
+  British Columbia's permanent time change in 2026.
+* Saves NRLS licence data in both RDS and CSV formats.
+* Prioritizes RDS files, with CSV as a fallback.
+
+## Shiny application
+* Added progress indicators for NRLS licence retrieval.
+
+## Documentation and maintenance
+* Improved README and installation instructions.
+* Updated function documentation.
+
 # iRecAnalysisPkg 1.1.4
 
 * Fix handling of loading older survey data

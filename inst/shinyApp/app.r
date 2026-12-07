@@ -11,30 +11,34 @@ LicYears <-
 
 
 ui <- fluidPage(
-  titlePanel('iRec Survey Processing Interface'),
+  titlePanel('iRec Survey Analysis Interface'),
   sidebarPanel(
-    selectInput('lic_year',
-                'Licence Year',
-                LicYears),
+    selectInput('lic_year', 'Licence Year', LicYears),
     textInput("nrls_pw", "NRLS Password", ""),
-    actionButton(inputId = "annual_analysis",
-                 label = "Run Annual Analysis"),
-    actionButton(inputId = "refresh_licences",
-                 label = "Retrieve NRLS Licences"),
-    selectInput('month', 'Month',
-                c(month.name[iRecAnalysisPkg:::LicenceMonthStart:12],
-                  month.name[1:(iRecAnalysisPkg:::LicenceMonthStart - 1)]),
-                selected = month.name[iRecAnalysisPkg:::LicenceMonthStart]),
-    actionButton(inputId = "month_analysis",
-                 label = "Run Month Analysis"),
-    actionButton(inputId = "export",
-                 label = "Export Survey Responses"),
+    actionButton(inputId = "annual_analysis", label = "Run Annual Analysis"),
+    actionButton(
+      inputId = "refresh_licences",
+      label = "Retrieve NRLS Licences"
+    ),
+    selectInput(
+      'month',
+      'Month',
+      c(
+        month.name[iRecAnalysisPkg:::LicenceMonthStart:12],
+        month.name[1:(iRecAnalysisPkg:::LicenceMonthStart - 1)]
+      ),
+      selected = month.name[iRecAnalysisPkg:::LicenceMonthStart]
+    ),
+    actionButton(inputId = "month_analysis", label = "Run Month Analysis"),
+    actionButton(inputId = "export", label = "Export Survey Responses"),
     tags$hr(),
     textInput("adj_lic_text", "Adjust Licence IDs", ""),
-    actionButton(inputId = "create_adj",
-                 label = "Create Adjustment File"),
+    actionButton(inputId = "create_adj", label = "Create Adjustment File"),
     tags$hr(),
-    tags$p(glue('Version ', paste0(packageVersion("iRecAnalysisPkg"), collapse = ".")))
+    tags$p(glue(
+      'Version ',
+      paste0(packageVersion("iRecAnalysisPkg"), collapse = ".")
+    ))
   ),
   mainPanel(
     tags$h2("Run Log"),
@@ -49,15 +53,20 @@ ui <- fluidPage(
 )
 
 server <- function(input, output) {
-
   output$survey_param <- renderTable({
     survey_params <-
-      tibble(Parameter = c("iRec Analysis Directory",
-                           "Licence Year",
-                           "Survey Month"),
-             Value = c(iRecAnalysisPkg:::getiRecAnalysisDir(),
-                       input$lic_year,
-                       input$month))
+      tibble(
+        Parameter = c(
+          "iRec Analysis Directory",
+          "Licence Year",
+          "Survey Month"
+        ),
+        Value = c(
+          iRecAnalysisPkg:::getiRecAnalysisDir(),
+          input$lic_year,
+          input$month
+        )
+      )
 
     year_path <- iRecAnalysisPkg:::getSurveyYearPath(input$lic_year)
     if (dir_exists(year_path) == FALSE) {
@@ -66,18 +75,22 @@ server <- function(input, output) {
 
     year_config <- iRecAnalysisPkg:::loadAnalysisYearConfig(input$lic_year)
 
-    survey_dir <- iRecAnalysisPkg:::getSurveyPath(input$month,
-                                                  year_config$year_data_path,
-                                                  year_config$annual_expire_date)
+    survey_dir <- iRecAnalysisPkg:::getSurveyPath(
+      input$month,
+      year_config$year_data_path,
+      year_config$annual_expire_date
+    )
 
     if (dir_exists(survey_dir) == FALSE) {
       return(glue("The survey directory '{survey_dir}' does not exist"))
     }
 
-    config <- iRecAnalysisPkg::loadAnalysisConfig(input$lic_year,
-                                                   input$month,
-                                                   year_config = year_config,
-                                                   irec_dir_root = iRecAnalysisPkg:::getiRecAnalysisDir())
+    config <- iRecAnalysisPkg::loadAnalysisConfig(
+      input$lic_year,
+      input$month,
+      year_config = year_config,
+      irec_dir_root = iRecAnalysisPkg:::getiRecAnalysisDir()
+    )
     if (is.list(config)) {
       config <-
         config %>%
@@ -91,21 +104,40 @@ server <- function(input, output) {
   })
 
   run_month_analysis_func <- eventReactive(input$month_analysis, {
-    lic_year <- as.integer(str_sub(input$lic_year,1,4))
+    lic_year <- as.integer(str_sub(input$lic_year, 1, 4))
     result <- iRecAnalysisPkg::runSingleMonthAnalysis(lic_year, input$month)
     return(result)
   })
 
   run_annual_analysis_func <- eventReactive(input$annual_analysis, {
-    lic_year <- as.integer(str_sub(input$lic_year,1,4))
+    lic_year <- as.integer(str_sub(input$lic_year, 1, 4))
     result <- iRecAnalysisPkg::runAnnualAnalysis(lic_year)
     return(result)
   })
 
   refresh_nrls_lic_func <- eventReactive(input$refresh_licences, {
-    lic_year <- as.integer(str_sub(input$lic_year,1,4))
-    result <- iRecAnalysisPkg::refreshNrlsLicenceFile(lic_year,
-                                                      password = input$nrls_pw)
+    lic_year <- as.integer(str_sub(input$lic_year, 1, 4))
+
+    result <- shiny::withProgress(
+      message = "Retrieving NRLS licences",
+      detail = "Initializing...",
+      value = 0,
+      {
+        iRecAnalysisPkg::refreshNrlsLicenceFile(
+          lic_year,
+          password = input$nrls_pw,
+          progress = function(value, detail) {
+            message(sprintf("Progress: %.0f%% | %s", value * 100, detail))
+
+            shiny::setProgress(
+              value = value,
+              detail = detail
+            )
+          }
+        )
+      }
+    )
+
     return(result)
   })
 
@@ -116,7 +148,7 @@ server <- function(input, output) {
   })
 
   export_func <- eventReactive(input$export, {
-    lic_year <- as.integer(str_sub(input$lic_year,1,4))
+    lic_year <- as.integer(str_sub(input$lic_year, 1, 4))
     export_filename <- exportSingleMonthResults(lic_year, input$month)
     return(export_filename)
   })
@@ -148,4 +180,3 @@ server <- function(input, output) {
 }
 
 shinyApp(ui = ui, server = server)
-

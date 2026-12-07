@@ -1,19 +1,22 @@
 Package: iRecAnalysisPkg
-Title: Internet Recreational Catch Reporting Analysis Package
-Version: 1.1.5
-Authors@R: 
+Title: Internet Recreational Effort and Catch Analysis Package
+Version: 1.1.6
+Authors@R: c(
     person(given = "Nicholas",
            family = "Komick",
            role = c("aut", "cre"),
            email = "nicholas.komick@dfo-mpo.gc.ca",
-           comment = c(ORCID = "0000-0002-8330-0863"))
-Description: This package is used the analyse the results of the Internet Recreational
-  Catch and Effort reporting data (iRec) to produce estimates of kept and released catch.
+           comment = c(ORCID = "0000-0002-8330-0863")),
+    person(given = "Semra",
+           family = "Yalcin",
+           role = "ctb"))
+Description: This package is used to analyse data from the Internet
+    Recreational Effort and Catch (iREC) survey to estimates of recreational fishing effort
+    and kept and released catch in British Columbia tidal waters.
 License: MIT + file LICENSE
 Encoding: UTF-8
 LazyData: true
 Roxygen: list(markdown = TRUE)
-RoxygenNote: 7.3.1
 Imports: stringr, 
          openxlsx, 
          lubridate, 
@@ -30,3 +33,4 @@ Imports: stringr,
          askpass,
          DBI,
          stringi
+Config/roxygen2/version: 8.1.1

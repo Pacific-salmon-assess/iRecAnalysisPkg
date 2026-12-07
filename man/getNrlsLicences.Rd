@@ -2,7 +2,7 @@
 % Please edit documentation in R/NrlsDb.r
 \name{getNrlsLicences}
 \alias{getNrlsLicences}
-\title{Get NRLS Licences}
+\title{GetRLS Licees}
 \usage{
 getNrlsLicences(db_conn, lic_year)
 }
