@@ -387,7 +387,22 @@ loadEkosSurveyResults <- function(ekos_filename, exclude_lic_id) {
 
   ekos_data <-
     bind_cols(ekos_data_strata, ekos_data_catch) %>%
-    rename(juv_effort_days = juvepres)
+    rename(juv_effort_days = juvepres) %>%
+    mutate(
+      datefished = lubridate::make_date(
+        year = year,
+        month = match(month, month.name),
+        day = day
+      )
+    )
+
+  n_missing_fishing_dates <- sum(
+    ekos_data$did_not_fish %in% FALSE & is.na(ekos_data$datefished)
+  )
+
+  addLogMessages(
+    "Fishing records with missing or invalid calendar dates: {n_missing_fishing_dates}"
+  )
 
   return(ekos_data)
 }
