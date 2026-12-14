@@ -425,3 +425,96 @@ exportSingleMonthResults <- function(
 
   return(export_filename)
 }
+
+#' Remove Invalid Fishing Date Records
+#'
+#' Removes survey records where the reported fishing date falls outside
+#' the licence validity period, according to the survey methodology.
+#'
+#' For the Pre/Post methodology, fishing dates are validated for all term
+#' licences and annual Post licences. Annual Pre licences are exempt
+#' from fishing date validation.
+#'
+#' For the instantaneous methodology, fishing dates are validated only
+#' for term licences.
+#'
+#' Fishing dates equal to the licence start or end date are considered
+#' valid. Records with missing fishing dates, missing licence validity
+#' dates, or undetermined validation eligibility are retained.
+#'
+#' The function assumes that survey records have already been matched
+#' with licence information and filtered to eligible survey responses.
+#'
+#' @param survey_data A data frame containing survey records matched
+#'   with licence information. Required columns are \code{datefished},
+#'   \code{start_date}, \code{end_date}, and \code{licence_type}.
+#'   The Pre/Post methodology additionally requires \code{draw_type}.
+#'   Date columns must be of class \code{Date}.
+#' @param methodology Character string specifying the survey methodology.
+#'   Either \code{"prepost"} or \code{"instantaneous"}.
+#'
+#' @return A data frame with invalid fishing date records removed.
+#'   All original columns are retained. The number of removed records
+#'   is recorded in the analysis log.
+#'
+#' @keywords internal
+removeInvalidFishingDates <- function(
+  survey_data,
+  methodology = c("prepost", "instantaneous")
+) {
+  methodology <- match.arg(methodology)
+
+  required_cols <- c(
+    "datefished",
+    "start_date",
+    "end_date",
+    "licence_type"
+  )
+
+  if (methodology == "prepost") {
+    required_cols <- c(required_cols, "draw_type")
+  }
+
+  missing_cols <- setdiff(
+    required_cols,
+    names(survey_data)
+  )
+
+  if (length(missing_cols) > 0) {
+    stop(
+      "Missing columns for fishing date validation: ",
+      paste(missing_cols, collapse = ", ")
+    )
+  }
+
+  validate_licence <-
+    survey_data$licence_type %in% LicTypeTerm
+
+  if (methodology == "prepost") {
+    validate_licence <-
+      validate_licence |
+      (survey_data$licence_type == LicTypeAnnual &
+        survey_data$draw_type == DrawTypePost)
+  }
+
+  invalid_date <-
+    validate_licence &
+    !is.na(survey_data$datefished) &
+    !is.na(survey_data$start_date) &
+    !is.na(survey_data$end_date) &
+    (survey_data$datefished < survey_data$start_date |
+      survey_data$datefished > survey_data$end_date)
+
+  invalid_date <- dplyr::coalesce(
+    invalid_date,
+    FALSE
+  )
+
+  invalid_records <- survey_data[invalid_date, ]
+
+  addLogMessages(
+    "Invalid fishing date records removed: {nrow(invalid_records)}"
+  )
+
+  return(survey_data[!invalid_date, ])
+}
