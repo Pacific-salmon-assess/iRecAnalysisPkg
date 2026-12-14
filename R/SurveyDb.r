@@ -206,6 +206,14 @@ loadSurveyResults <- function(
         }
 
         # Convert column types after restoring missing fields
+        # Prepare historical EKOS adjustments
+        if (survey_start_date < PraStartDate) {
+          adjust <- prepareEkosAdjustments(
+            adjust,
+            survey_results
+          )
+        }
+
         adjust <- convertColTypes(adjust, survey_results)
 
         adjust_lic_ids <-
@@ -1150,4 +1158,197 @@ prepareHalibutLengths <- function(survey_data, survey_start_date) {
     dplyr::rename_with(toupper)
 
   return(halibut_data)
+}
+
+
+#' Prepare EKOS Survey Adjustments
+#'
+#' Standardises historical EKOS survey adjustments to match the
+#' survey results structure used by the analysis package.
+#'
+#' Supports both legacy adjustment files containing licence_id,
+#' year, month and day, and standardised adjustment files
+#' containing surveykey and datefished.
+#'
+#' @param adjust A data frame containing survey adjustments.
+#' @param survey_results A data frame containing the original
+#'   processed EKOS survey results.
+#'
+#' @return A data frame containing standardised survey adjustments.
+#'
+#' @keywords internal
+prepareEkosAdjustments <- function(adjust, survey_results) {
+  # Standardise the licence identifier
+  if (!"licence_id" %in% names(adjust)) {
+    if ("surveykey" %in% names(adjust)) {
+      adjust <- adjust |>
+        rename(licence_id = surveykey)
+    } else {
+      stop("EKOS adjustments are missing a licence identifier.")
+    }
+  }
+
+  adjust <- adjust |>
+    mutate(licence_id = trimws(as.character(licence_id)))
+
+  if (any(is.na(adjust$licence_id) | adjust$licence_id == "")) {
+    stop("EKOS adjustments contain missing licence IDs.")
+  }
+
+  # Standardise fishing dates
+  if ("datefished" %in% names(adjust)) {
+    if (!inherits(adjust$datefished, "Date")) {
+      raw_dates <- trimws(as.character(adjust$datefished))
+
+      parsed_dates <- as.Date(
+        lubridate::parse_date_time(
+          raw_dates,
+          orders = c("ymd", "mdy"),
+          quiet = TRUE,
+          tz = "UTC"
+        )
+      )
+
+      invalid_dates <- !is.na(raw_dates) &
+        raw_dates != "" &
+        is.na(parsed_dates)
+
+      if (any(invalid_dates)) {
+        stop("EKOS adjustments contain unrecognised fishing dates.")
+      }
+
+      adjust$datefished <- parsed_dates
+    }
+
+    adjust <- adjust |>
+      mutate(
+        year = lubridate::year(datefished),
+        month = month.name[lubridate::month(datefished)],
+        day = lubridate::day(datefished)
+      )
+  } else {
+    required_date_cols <- c("year", "month", "day")
+
+    if (!all(required_date_cols %in% names(adjust))) {
+      stop("EKOS adjustments are missing required date columns.")
+    }
+
+    adjust <- adjust |>
+      mutate(
+        datefished = lubridate::make_date(
+          year = as.integer(year),
+          month = match(month, month.name),
+          day = as.integer(day)
+        )
+      )
+  }
+
+  # Convert standardised area codes to historical area labels
+  adjust <- adjust |>
+    mutate(
+      area = case_when(
+        stringr::str_detect(area, "^A[0-9]{3}$") ~
+          paste(
+            "Area",
+            as.integer(
+              stringr::str_extract(area, "[0-9]+")
+            )
+          ),
+        TRUE ~ area
+      )
+    )
+
+  # Historical area label variants
+  area_mapping <- list(
+    A002W = c("Area 2 West", "Area 2W"),
+    A002E = c("Area 2 East", "Area 2E"),
+    A019MP = c("Area 19 Main Portion", "Area 19 (JDF)"),
+    A019SI = c("Area 19 Saanich Inlet only", "Area 19 (GS)"),
+    A020E = "Area 20 (East)",
+    A020W = "Area 20 (West)",
+    A023AI = c("Area 23 Alberni Inlet", "Area 23 (Alberni Canal)"),
+    A023BS = c("Area 23 Barkley Sound", "Area 23 (Barkley)"),
+    A029GS = c("Area 29 Georgia Strait", "Area 29 (Marine)"),
+    A029IR = "Area 29 (In River)"
+  )
+
+  for (area_code in names(area_mapping)) {
+    if (area_code %in% adjust$area) {
+      matching_labels <- intersect(
+        area_mapping[[area_code]],
+        unique(survey_results$area)
+      )
+
+      if (length(matching_labels) != 1L) {
+        stop(
+          "Cannot determine a unique historical area label for: ",
+          area_code
+        )
+      }
+
+      adjust$area[which(adjust$area == area_code)] <-
+        matching_labels
+    }
+  }
+
+  # Convert standardised fishing method codes
+  adjust <- adjust |>
+    mutate(
+      method = recode(
+        method,
+        "angleboat" = "Angling from boat",
+        "angleshore" = "Angling from shore",
+        "trapboat" = "Shellfish trapping by boat",
+        "trapshore" = "Shellfish trapping from shore or dock",
+        "beach" = "Beach digging or hand picking",
+        "dive" = "Dive-based or other",
+        .default = method
+      )
+    )
+
+  # Check for unresolved standardised area codes
+  unresolved_areas <- unique(
+    adjust$area[
+      which(stringr::str_detect(adjust$area, "^A[0-9]"))
+    ]
+  )
+
+  if (length(unresolved_areas) > 0) {
+    stop(
+      "Unrecognised EKOS adjustment area codes: ",
+      paste(unresolved_areas, collapse = ", ")
+    )
+  }
+
+  # Check compatibility with the original survey results
+  missing_cols <- setdiff(
+    names(survey_results),
+    names(adjust)
+  )
+
+  if (length(missing_cols) > 0) {
+    stop(
+      "Missing EKOS adjustment columns: ",
+      paste(missing_cols, collapse = ", ")
+    )
+  }
+
+  # Retain the original EKOS survey schema
+  adjust <- adjust |>
+    select(all_of(names(survey_results)))
+
+  # Log fishing records with missing dates
+  n_missing_fishing_dates <- sum(
+    adjust$did_not_fish %in% FALSE & is.na(adjust$datefished)
+  )
+
+  addLogMessages(
+    "EKOS adjustment records prepared: {nrow(adjust)}"
+  )
+
+  addLogMessages(
+    "Adjusted fishing records with missing dates: {n_missing_fishing_dates}"
+  )
+
+  return(adjust)
 }
