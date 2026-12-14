@@ -229,6 +229,15 @@ loadSurveyResults <- function(
     }
   }
 
+  # Standardise historical EKOS area and fishing method labels
+  if (survey_start_date < PraStartDate) {
+    survey_results <- survey_results |>
+      mutate(
+        area = recodeAreaToCode(area),
+        method = recodeMethodToCode(method)
+      )
+  }
+
   return(survey_results)
 }
 
@@ -1269,7 +1278,10 @@ prepareEkosAdjustments <- function(adjust, survey_results) {
     A023AI = c("Area 23 Alberni Inlet", "Area 23 (Alberni Canal)"),
     A023BS = c("Area 23 Barkley Sound", "Area 23 (Barkley)"),
     A029GS = c("Area 29 Georgia Strait", "Area 29 (Marine)"),
-    A029IR = "Area 29 (In River)"
+    A029IR = c(
+      "Area 29 In River",
+      "Area 29 (In River)"
+    )
   )
 
   for (area_code in names(area_mapping)) {
@@ -1351,4 +1363,61 @@ prepareEkosAdjustments <- function(adjust, survey_results) {
   )
 
   return(adjust)
+}
+
+
+#' Standardise Fishing Area Codes
+#'
+#' Converts historical fishing area labels to standardised area codes.
+#'
+#' @param area Character vector of fishing area labels.
+#' @return Character vector of standardised area codes.
+#' @keywords internal
+recodeAreaToCode <- function(area) {
+  area <- trimws(as.character(area))
+
+  dplyr::case_when(
+    area %in% c("Area 19 Main Portion", "Area 19 (JDF)") ~ "A019MP",
+    area %in% c("Area 19 Saanich Inlet only", "Area 19 (GS)") ~ "A019SI",
+    area %in% c("Area 23 Alberni Inlet", "Area 23 (Alberni Canal)") ~ "A023AI",
+    area %in% c("Area 23 Barkley Sound", "Area 23 (Barkley)") ~ "A023BS",
+    area %in% c("Area 29 Georgia Strait", "Area 29 (Marine)") ~ "A029GS",
+    area %in% c("Area 29 In River", "Area 29 (In River)") ~ "A029IR",
+    area %in% c("Area 2 West", "Area 2W") ~ "A002W",
+    area %in% c("Area 2 East", "Area 2E") ~ "A002E",
+    area == "Area 20 (East)" ~ "A020E",
+    area == "Area 20 (West)" ~ "A020W",
+    stringr::str_detect(area, "^Area\\s+\\d+$") ~
+      paste0(
+        "A",
+        stringr::str_pad(
+          stringr::str_extract(area, "\\d+"),
+          3,
+          pad = "0"
+        )
+      ),
+    TRUE ~ area
+  )
+}
+
+
+#' Standardise Fishing Method Codes
+#'
+#' Converts historical fishing method labels to standardised method codes.
+#'
+#' @param method Character vector of fishing method labels.
+#' @return Character vector of standardised method codes.
+#' @keywords internal
+recodeMethodToCode <- function(method) {
+  method <- stringr::str_squish(as.character(method))
+
+  dplyr::case_when(
+    method == "Shellfish trapping by boat" ~ "trapboat",
+    method == "Beach digging or hand picking" ~ "beach",
+    method == "Angling from boat" ~ "angleboat",
+    method == "Angling from shore" ~ "angleshore",
+    method == "Shellfish trapping from shore or dock" ~ "trapshore",
+    method == "Dive-based or other" ~ "dive",
+    TRUE ~ method
+  )
 }
