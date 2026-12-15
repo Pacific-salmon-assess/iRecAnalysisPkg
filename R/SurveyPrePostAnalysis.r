@@ -1,4 +1,3 @@
-
 #' Run Pre/Post Survey Analysis
 #'
 #' Processes survey results based on the pre/post sampled licences
@@ -14,19 +13,23 @@
 runPrePostSurveyAnalysis <- function(config, elic_data) {
   result_list <- list()
 
-  if (is.null(config$survey_result_filename) == TRUE ||
+  if (
+    is.null(config$survey_result_filename) == TRUE ||
       is.na(config$survey_result_filename) ||
-      str_length(config$survey_result_filename) == 0) {
-    stop("No survey result file name provided using the \"survey_result_filename\" parameter.")
+      str_length(config$survey_result_filename) == 0
+  ) {
+    stop(
+      "No survey result file name provided using the \"survey_result_filename\" parameter."
+    )
   }
 
-
   survey_data <-
-    loadSurveyResults(config$survey_result_filename,
-                      config$survey_start_date,
-                      config$exclude_filename,
-                      config$survey_adj_filename)
-
+    loadSurveyResults(
+      config$survey_result_filename,
+      config$survey_start_date,
+      config$exclude_filename,
+      config$survey_adj_filename
+    )
 
   remove_col_names <-
     c("first_name", "last_name", "email", "year", "month", "day") |>
@@ -36,26 +39,43 @@ runPrePostSurveyAnalysis <- function(config, elic_data) {
     survey_data |>
     select(-remove_col_names)
 
-  vendor_sales_data <- loadVendorSalesData(config$vendor_sales_filename,
-                                           config$survey_month,
-                                           config$annual_expire_date)
+  vendor_sales_data <- loadVendorSalesData(
+    config$vendor_sales_filename,
+    config$survey_month,
+    config$annual_expire_date
+  )
   non_resident_split <-
     vendor_sales_data %>%
-    filter(resident_status == ResStatusNon,
-           age_category == AgeCatAdultSenior,
-           licence_type == LicTypeAnnual) %>%
+    filter(
+      resident_status == ResStatusNon,
+      age_category == AgeCatAdultSenior,
+      licence_type == LicTypeAnnual
+    ) %>%
     pull(month_total)
 
-  if (length(non_resident_split) > 0 && non_resident_split > 0) {
+  #if (length(non_resident_split) > 0 && non_resident_split > 0) {
+  if (length(non_resident_split) > 0) {
+    # correction in 2026
+    # Historical vendor sales do not distinguish between adult
+    # and senior non-resident annual licences.
+    # Combine these age categories regardless of monthly vendor sales
+    # to maintain consistent estimation strata.
+
     #The vendor sales data is not split into Adult/Senior, so all Adult and Senior non-resident
     #licences need to be grouped into a combined Adult/Senior non-resident licence category
-    addLogMessages("WARNING - Vendor sales group adult and senior non-resident license, so survey results are similarly grouped")
+    addLogMessages(
+      "WARNING - Vendor sales group adult and senior non-resident license, so survey results are similarly grouped"
+    )
     elic_data <-
       elic_data %>%
-      mutate(age_category = if_else(resident_status == ResStatusNon &
-                                      licence_type == LicTypeAnnual,
-                                    AgeCatAdultSenior,
-                                    age_category))
+      mutate(
+        age_category = if_else(
+          resident_status == ResStatusNon &
+            licence_type == LicTypeAnnual,
+          AgeCatAdultSenior,
+          age_category
+        )
+      )
   }
 
   elic_data <-
@@ -66,33 +86,44 @@ runPrePostSurveyAnalysis <- function(config, elic_data) {
 
   invalid_response <-
     survey_data %>%
-    filter(end_date < config$survey_dates[1] |
-             start_date > config$survey_dates[2]) %>%
+    filter(
+      end_date < config$survey_dates[1] |
+        start_date > config$survey_dates[2]
+    ) %>%
     select(full_licence_id)
 
   if (nrow(invalid_response) > 0) {
     survey_data <-
       anti_join(survey_data, invalid_response, by = "full_licence_id")
 
-    addLogMessages("The following survey participant was invalid for the survey period: {getTruncText(pull(invalid_response))}")
+    addLogMessages(
+      "The following survey participant was invalid for the survey period: {getTruncText(pull(invalid_response))}"
+    )
   }
+
+  ## removing the invalid fishing date records (2026)
+
+  survey_data <- removeInvalidFishingDates(
+    survey_data,
+    methodology = "prepost"
+  )
 
   #Sum up the survey records with a effort days count set for the various strata
   survey_result <-
     survey_data %>%
     filter(effort_days > 0 | did_not_fish == TRUE) %>%
     select(-stamp) %>%
-    group_by(area,
-             draw_type,
-             resident_status,
-             licence_type,
-             age_category,
-             method,
-             lodge,
-             guided) %>%
-    summarize_if(is.numeric,
-                 sum,
-                 na.rm = TRUE) %>%
+    group_by(
+      area,
+      draw_type,
+      resident_status,
+      licence_type,
+      age_category,
+      method,
+      lodge,
+      guided
+    ) %>%
+    summarize_if(is.numeric, sum, na.rm = TRUE) %>%
     ungroup()
 
   #Check that none of the rows without areas have and reported catch
@@ -109,7 +140,7 @@ runPrePostSurveyAnalysis <- function(config, elic_data) {
   }
 
   survey_result <-
-      filter(survey_result, !is.na(area))
+    filter(survey_result, !is.na(area))
 
   #Calculate Response Totals for each category
   survey_response <-
@@ -123,28 +154,21 @@ runPrePostSurveyAnalysis <- function(config, elic_data) {
 
   lic_total <-
     lic_total %>%
-    select(draw_type,
-           resident_status,
-           licence_type,
-           age_category,
-           lic_total)
+    select(draw_type, resident_status, licence_type, age_category, lic_total)
 
   result_list$survey_specific_variance <-
     surveySpecificVariance(survey_data, survey_response)
 
   survey_result <-
-    lic_total  %>%
-    full_join(survey_result,
-              by = c("draw_type",
-                     "resident_status",
-                     "licence_type",
-                     "age_category")) %>%
-    full_join(survey_response,
-              by = c("draw_type",
-                     "resident_status",
-                     "licence_type",
-                     "age_category"))
-
+    lic_total %>%
+    full_join(
+      survey_result,
+      by = c("draw_type", "resident_status", "licence_type", "age_category")
+    ) %>%
+    full_join(
+      survey_response,
+      by = c("draw_type", "resident_status", "licence_type", "age_category")
+    )
 
   samp_size_col_names <- getSampSizeColNames(survey_result)
   catch_col_names <- getCatchColNames(survey_result)
@@ -161,31 +185,38 @@ runPrePostSurveyAnalysis <- function(config, elic_data) {
   #needs to use .$lic_total to identify that it is refering to the column in survey_result
   expand_rate <-
     survey_result %>%
-    mutate_at(samp_size_col_names,
-              function(., lic_total) {
-                return(coalesce(lic_total, 0) / .)
-              },
-              .$lic_total)
+    mutate_at(
+      samp_size_col_names,
+      function(., lic_total) {
+        return(coalesce(lic_total, 0) / .)
+      },
+      .$lic_total
+    )
 
   expandCatch <- function(catch_col_name, sample_col_name, expand_rate) {
     catch_col <- expand_rate[[catch_col_name]]
     sample_col <- expand_rate[[sample_col_name]]
     est_catch_col <-
-      catch_col * sample_col %>%
-      tibble()
+      catch_col *
+      sample_col %>%
+        tibble()
 
     colnames(est_catch_col) <- catch_col_name
     return(est_catch_col)
   }
 
-  catch_estimate_detail <- map2_dfc(catch_col_names,
-                                    samp_size_col_names,
-                                    expandCatch,
-                                    expand_rate)
+  catch_estimate_detail <- map2_dfc(
+    catch_col_names,
+    samp_size_col_names,
+    expandCatch,
+    expand_rate
+  )
 
   catch_estimate_detail <-
     expand_rate %>%
-    select(which(colnames(.) %notin% c(samp_size_col_names, catch_col_names))) %>%
+    select(which(
+      colnames(.) %notin% c(samp_size_col_names, catch_col_names)
+    )) %>%
     bind_cols(catch_estimate_detail)
 
   result_list$detail_estimated_catch <- catch_estimate_detail
@@ -193,18 +224,17 @@ runPrePostSurveyAnalysis <- function(config, elic_data) {
   catch_estimate_summary <-
     catch_estimate_detail %>%
     group_by(area, method) %>%
-    summarize_at(catch_col_names,
-                 sum,
-                 na.rm = TRUE) %>%
+    summarize_at(catch_col_names, sum, na.rm = TRUE) %>%
     ungroup()
 
   result_list$summary_estimated_catch <- catch_estimate_summary
 
   result_list$total_variance <-
-    surveyTotalVariance(result_list$survey_specific_variance,
-                        result_list$survey_sample_sizes,
-                        lic_total)
-
+    surveyTotalVariance(
+      result_list$survey_specific_variance,
+      result_list$survey_sample_sizes,
+      lic_total
+    )
 
   result_list$log <- getLogMessages()
   return(result_list)
