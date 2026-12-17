@@ -44,34 +44,24 @@ runPrePostSurveyAnalysis <- function(config, elic_data) {
     config$survey_month,
     config$annual_expire_date
   )
-  non_resident_split <-
-    vendor_sales_data %>%
-    filter(
-      resident_status == ResStatusNon,
-      age_category == AgeCatAdultSenior,
-      licence_type == LicTypeAnnual
-    ) %>%
-    pull(month_total)
+  # Pool nonresident annual adult and senior licences only
+  # for the 2013/14 licence year, when vendor licence sales
+  # were reported without separate adult and senior categories.
 
-  #if (length(non_resident_split) > 0 && non_resident_split > 0) {
-  if (length(non_resident_split) > 0) {
-    # correction in 2026
-    # Historical vendor sales do not distinguish between adult
-    # and senior non-resident annual licences.
-    # Combine these age categories regardless of monthly vendor sales
-    # to maintain consistent estimation strata.
-
-    #The vendor sales data is not split into Adult/Senior, so all Adult and Senior non-resident
-    #licences need to be grouped into a combined Adult/Senior non-resident licence category
+  if (
+    config$survey_start_date >= as.Date("2013-04-01") &&
+      config$survey_start_date < as.Date("2014-04-01")
+  ) {
     addLogMessages(
-      "WARNING - Vendor sales group adult and senior non-resident license, so survey results are similarly grouped"
+      "WARNING - Vendor sales group adult and senior non-resident licences, so survey results are similarly grouped"
     )
-    elic_data <-
-      elic_data %>%
+
+    elic_data <- elic_data |>
       mutate(
         age_category = if_else(
           resident_status == ResStatusNon &
-            licence_type == LicTypeAnnual,
+            licence_type == LicTypeAnnual &
+            age_category %in% c("Adult (16-64)", "Senior (65+)"),
           AgeCatAdultSenior,
           age_category
         )

@@ -441,10 +441,10 @@ summarizeLicPop <- function(elic_data, vendor_sales_data, survey_dates) {
     ) %>%
     mutate(draw_type = DrawTypePre)
 
-  #Remove Pre Term Draw types, these don't occur.
+  # Retain only Annual Pre vendor strata with positive licence counts.
   vendor_pre_data <-
     vendor_pre_data %>%
-    filter(licence_type == LicTypeAnnual & licence_type != DrawTypePre)
+    filter(licence_type == LicTypeAnnual, vlic_total > 0)
 
   vlic_total <-
     vendor_sales_data %>%
