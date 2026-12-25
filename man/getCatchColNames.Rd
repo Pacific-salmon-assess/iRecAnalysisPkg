@@ -4,13 +4,16 @@
 \alias{getCatchColNames}
 \title{Get Catch Column Names}
 \usage{
-getCatchColNames(survey_df)
+getCatchColNames(survey_df, catch_regex = CatchColRegEx)
 }
 \arguments{
 \item{survey_df}{A survey related data frame}
+
+\item{catch_regex}{Regular expression to match catch columns (defaults to
+\code{CatchColRegEx})}
 }
 \value{
-A vector of column names related to catch, including effort_days and juv_effort_days
+A character vector of matching column names related to catch, including effort_days and juv_effort_days
 }
 \description{
 Retrieve a vector of catch column names from the survey data frame provided

@@ -7,5 +7,5 @@
 clearLogMessages()
 }
 \description{
-Clears the globally stored log message queue
+Clears the globally stored log message queue.
 }

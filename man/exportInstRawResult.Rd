@@ -2,7 +2,7 @@
 % Please edit documentation in R/ExportInstRaw.r
 \name{exportInstRawResult}
 \alias{exportInstRawResult}
-\title{Export Instantaniace Survey Raw Results}
+\title{Export Instantaneous Survey Raw Results}
 \usage{
 exportInstRawResult(
   licence_filename,
@@ -21,5 +21,5 @@ exportInstRawResult(
 The Excel document file name that contains all the annual data
 }
 \description{
-Export the raw survey results for an instantaniace survey
+Export the raw survey results for an instantaneous survey
 }

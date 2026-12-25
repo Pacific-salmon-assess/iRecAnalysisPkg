@@ -7,7 +7,8 @@
 validateValueDomain(
   values,
   domain,
-  error_message = "The following values are invalid:\\n\\n\%s\\n\\n"
+  error_message = "The following values are invalid:\\n\\n\%s\\n\\n",
+  na_ok = FALSE
 )
 }
 \arguments{
@@ -16,6 +17,9 @@ validateValueDomain(
 \item{domain}{The set of valid values that "values" can take on.}
 
 \item{error_message}{A template of a printf message for invalid values.}
+
+\item{na_ok}{Logical. Whether missing values are accepted regardless of
+the specified domain. Defaults to FALSE.}
 }
 \value{
 The values provided

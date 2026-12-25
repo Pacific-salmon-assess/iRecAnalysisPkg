@@ -1,7 +1,7 @@
 
-#' Export Instantaniace Survey Raw Results
+#' Export Instantaneous Survey Raw Results
 #'
-#' Export the raw survey results for an instantaniace survey
+#' Export the raw survey results for an instantaneous survey
 #'
 #' @param licence_filename Licence file name
 #' @param survey_result_filename Survey result file name

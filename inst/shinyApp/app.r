@@ -350,12 +350,6 @@ server <- function(input, output) {
     return(result)
   })
 
-  # create_adj_func <- eventReactive(input$create_adj, {
-  #   config <- iRecAnalysisPkg::loadAnalysisConfig(input$lic_year, input$month)
-  #   licence_ids <- iRecAnalysisPkg:::parseLicenceIds(input$adj_lic_text)
-  #   return(iRecAnalysisPkg::createAdjFile(licence_ids, config))
-  # })
-
   export_func <- eventReactive(input$export, {
     lic_year <- as.integer(str_sub(input$lic_year, 1, 4))
     export_filename <- exportSingleMonthResults(lic_year, input$month)
@@ -394,11 +388,6 @@ server <- function(input, output) {
     refresh_log <- refresh_nrls_lic_func()
     glue("Refresh NRLS licence result: {refresh_log}")
   })
-
-  # output$create_adj_file_log <- renderText({
-  #   adj_filename <- create_adj_func()
-  #   glue("Adjustment file created at: {adj_filename}")
-  # })
 
   output$export_file_log <- renderText({
     export_filename <- export_func()

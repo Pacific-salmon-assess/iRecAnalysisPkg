@@ -1,44 +1,151 @@
-IArcSurveyName <- "iArc"
+# =============================================================================
+# Shared utility functions used across multiple files in this project.
+# =============================================================================
 
-UnspecifiedText <- "Unspecified"
+# --- Infix operators ---------------------------------------------------------
 
 "%notin%" <- Negate("%in%")
 
+# --- Logging (global queue) --------------------------------------------------
+
 #' Clear Log Messages
 #'
-#' Clears the globally stored log message queue
+#' Clears the globally stored log message queue.
 #'
 clearLogMessages <- function() {
-  log_env <- .GlobalEnv
-  log_env$LogMessageQueue <- NULL
+  .GlobalEnv$LogMessageQueue <- dplyr::tibble(
+    section = character(),
+    level = character(),
+    log_messages = character()
+  )
+
+  invisible(NULL)
 }
 
-#' Add Log Message
-#'
-#' Add a vector of log messages to the global log message queue
-#'
-#' @param ... character string of the message, use curly brackets (braces) to input objects (glue notation)
-#'
-#'
-addLogMessages <- function(...) {
-  logMsg <- glue(..., .sep = " ", .envir = parent.frame())
 
-  log_env <- .GlobalEnv
-  log_env$LogMessageQueue <- c(log_env$LogMessageQueue, logMsg)
+#' Add Log Messages
+#'
+#' Adds one or more messages to the global log message queue.
+#' Supports existing logging calls and structured logging.
+#'
+#' @param ... Message fragments using glue notation.
+#' @param section Analysis section associated with the message.
+#' @param level Message severity. Supported values are INFO,
+#'   WARNING and ERROR. If NULL, severity is inferred from
+#'   the existing message prefix.
+#'
+addLogMessages <- function(
+  ...,
+  section = "General",
+  level = NULL
+) {
+  # Format messages using the calling environment.
+
+  logMsg <- as.character(
+    glue::glue(
+      ...,
+      .sep = " ",
+      .envir = parent.frame()
+    )
+  )
+
+  # Return without modifying the queue if no messages exist.
+
+  if (length(logMsg) == 0L) {
+    return(invisible(NULL))
+  }
+
+  # Initialize the structured queue when necessary.
+
+  if (!is.data.frame(.GlobalEnv$LogMessageQueue)) {
+    clearLogMessages()
+  }
+
+  # Infer severity for existing logging calls.
+
+  if (is.null(level)) {
+    message_level <- dplyr::case_when(
+      grepl(
+        "^\\s*WARNING\\b",
+        logMsg,
+        ignore.case = TRUE
+      ) ~ "WARNING",
+
+      grepl(
+        "^\\s*ERROR\\b",
+        logMsg,
+        ignore.case = TRUE
+      ) ~ "ERROR",
+
+      TRUE ~ "INFO"
+    )
+  } else {
+    message_level <- match.arg(
+      toupper(level),
+      c("INFO", "WARNING", "ERROR")
+    )
+  }
+
+  # Create structured log entries.
+
+  new_messages <- dplyr::tibble(
+    section = section,
+    level = message_level,
+    log_messages = logMsg
+  )
+
+  # Append messages while preserving their original order.
+
+  .GlobalEnv$LogMessageQueue <- dplyr::bind_rows(
+    .GlobalEnv$LogMessageQueue,
+    new_messages
+  )
+
+  invisible(NULL)
 }
+
 
 #' Get Log Messages
 #'
-#' Retrieve the global vector of vector log messages
+#' Retrieves the accumulated structured log messages.
 #'
-#' @return A tibble with the log messages as a column
-#'
-#' @importFrom dplyr tibble
+#' @return A tibble containing the analysis section,
+#'   message severity and log message.
 #'
 getLogMessages <- function() {
-  log_env <- .GlobalEnv
-  return(tibble(log_messages = log_env$LogMessageQueue))
+  if (!is.data.frame(.GlobalEnv$LogMessageQueue)) {
+    clearLogMessages()
+  }
+
+  .GlobalEnv$LogMessageQueue
 }
+
+# --- Local (scoped) logger ---------------------------------------------------
+
+#' Create a new scoped logger environment
+#'
+#' Used inside loader functions so their messages don't pollute the global queue.
+#'
+#' @return An environment with a \code{msg} character vector
+new_logger <- function() {
+  e <- new.env(parent = emptyenv())
+  e$msg <- character()
+  e
+}
+
+#' Append a message to a scoped logger
+#'
+#' @param logger A logger created by \code{new_logger()}
+#' @param ... Message fragments (glue notation supported)
+log_msg <- function(logger, ...) {
+  logger$msg <- c(
+    logger$msg,
+    glue::glue(..., .sep = " ", .envir = parent.frame())
+  )
+  invisible(logger)
+}
+
+# --- Timestamps --------------------------------------------------------------
 
 #' Get Time Stamp Text
 #'
@@ -47,28 +154,10 @@ getLogMessages <- function() {
 #' @return A string with the current date and time
 #'
 getTimeStampText <- function() {
-  current_time <- Sys.time()
-  return(format(current_time, "%Y%m%d_%H%M%S"))
-}
-
-#' Get Month End Date
-#'
-#' A helper function for getting the end date for the month of the date provided
-#'
-#' @param date_param Date with month that you are requesting the end date for.
-#'
-#' @return A date for the last day of the month
-getMonthEndDate <- function(date_param) {
-
-  next_month <- as.integer(format(date_param, "%m")) + 1
-  next_year <- as.integer(format(date_param, "%Y"))
-  if (next_month > 12) {
-    next_month <- 1
-    next_year <- next_year + 1
-  }
-
-  result <- as.Date(paste(next_year, next_month, 1, sep = "-")) - 1
-  return(result)
+  format(
+    Sys.time(),
+    "%Y%m%d_%H%M%S"
+  )
 }
 
 #' Parse dates.  This function tries to parse using the ymd then myd and finally dmy format.
@@ -79,9 +168,11 @@ getMonthEndDate <- function(date_param) {
 #'
 parseDate <- function(date_text) {
   date_values <-
-    parse_date_time(date_text,
-                    orders = c("Ymd", "mdY", "dmY", "dbY", "dby")) %>%
-    as_date()
+    lubridate::parse_date_time(
+      date_text,
+      orders = c("Ymd", "mdY", "dmY", "dbY", "dby")
+    ) %>%
+    lubridate::as_date()
   return(date_values)
 }
 
@@ -102,6 +193,7 @@ writeProtectedCsv <- function(df, file_name) {
   Sys.chmod(file_name, mode = "0444", use_umask = TRUE)
 }
 
+# --- Domain validation -------------------------------------------------------
 #' Validate Value domains
 #'
 #' A helper function for validating data within a pre-defined set of possible values.
@@ -109,23 +201,50 @@ writeProtectedCsv <- function(df, file_name) {
 #' @param values The data that is to be validated
 #' @param domain The set of valid values that "values" can take on.
 #' @param error_message A template of a printf message for invalid values.
-#'
+#' @param na_ok Logical. Whether missing values are accepted regardless of
+#'   the specified domain. Defaults to FALSE.
 #' @return The values provided
 #'
 #' @note If the values vector contains values that are not in the domain vector, then the method calls stop
 #'   with an error message using the template provide in the "error_message" parameter.
-validateValueDomain <- function(values,
-                                domain,
-                                error_message = "The following values are invalid:\n\n%s\n\n") {
-  invalid_values <- values %notin% domain
-  if (any(invalid_values)) {
-    invalid_values <- values[invalid_values]
-    invalid_values <- unique(invalid_values)
-    stop(sprintf(error_message, paste(invalid_values, collapse = ", ")))
+# validateValueDomain <- function(
+#   values,
+#   domain,
+#   error_message = "The following values are invalid:\n\n%s\n\n"
+# ) {
+#   invalid_values <- values %notin% domain
+#   if (any(invalid_values)) {
+#     invalid_values <- values[invalid_values]
+#     invalid_values <- unique(invalid_values)
+#     stop(sprintf(error_message, paste(invalid_values, collapse = ", ")))
+#   }
+#   return(values)
+# }
+validateValueDomain <- function(
+  values,
+  domain,
+  error_message = "The following values are invalid:\n\n%s\n\n",
+  na_ok = FALSE
+) {
+  invalid <- values %notin% domain
+
+  if (na_ok) {
+    invalid <- invalid & !is.na(values)
   }
-  return(values)
+
+  if (any(invalid)) {
+    bad <- unique(values[invalid])
+
+    stop(
+      sprintf(error_message, paste(bad, collapse = ", ")),
+      call. = FALSE
+    )
+  }
+
+  values
 }
 
+# --- Data Column Types -------------------------------------------------------
 #' Convert Column Types
 #'
 #' Convert column types of a data frame to match another tibble with the same column names.
@@ -149,9 +268,9 @@ convertColTypes <- function(df, df_to_match) {
     nest(data = -col_type)
 
   for (colIdx in 1:nrow(col_types)) {
-    type_name <- pull(col_types[colIdx,1])
+    type_name <- pull(col_types[colIdx, 1])
     col_names <-
-      col_types[colIdx,] %>%
+      col_types[colIdx, ] %>%
       unnest(cols = data) %>%
       pull(col_name)
     if ("character" == type_name) {
@@ -175,14 +294,16 @@ convertColTypes <- function(df, df_to_match) {
         df %>%
         mutate_at(vars(col_names), parseDate)
     } else {
-      stop(glue("Unknown column type '{type_name}': {paste0(col_names, collapse=',')}"))
+      stop(glue(
+        "Unknown column type '{type_name}': {paste0(col_names, collapse=',')}"
+      ))
     }
   }
 
   return(df)
 }
 
-
+# --- Config file -------------------------------------------------------
 #' Load Analysis Year Config
 #'
 #' Load the Year configuration file, adjust file names to full paths
@@ -199,10 +320,11 @@ convertColTypes <- function(df, df_to_match) {
 #' @importFrom lubridate ymd year day
 #' @importFrom dplyr %>%
 #'
-loadAnalysisYearConfig <- function(lic_year,
-                                   year_config_filename = "year_config.yml",
-                                   irec_dir_root = getiRecAnalysisDir()) {
-
+loadAnalysisYearConfig <- function(
+  lic_year,
+  year_config_filename = "year_config.yml",
+  irec_dir_root = getiRecAnalysisDir()
+) {
   if (is.numeric(lic_year)) {
     lic_year <- getLicenceYearText(lic_year)
   }
@@ -220,20 +342,16 @@ loadAnalysisYearConfig <- function(lic_year,
 
   year_config <- yaml.load_file(year_config_filename)
 
-  names(year_config) <- str_replace_all(names(year_config),
-                                        "[.]",
-                                        "_")
+  names(year_config) <- str_replace_all(names(year_config), "[.]", "_")
 
   year_config$year_data_path <- year_data_path
 
   year_config$annual_expire_date <- ymd(year_config$annual_expire_date)
 
-  year_config$annual_date_range <- c(year_config$annual_expire_date,
-                                     year_config$annual_expire_date)
-
-  #for some reason to set year you need to reference the lubridate package
-  lubridate::year(year_config$annual_date_range[1]) <- year(year_config$annual_date_range[1]) - 1
-  lubridate::day(year_config$annual_date_range[1]) <- day(year_config$annual_date_range[1]) + 1
+  year_config$annual_date_range <- c(
+    getLicYearStartDate(year_config$annual_expire_date),
+    year_config$annual_expire_date
+  )
 
   year_config$licence_filename <-
     path(year_data_path, year_config$licence_filename) %>%
@@ -290,60 +408,109 @@ loadAnalysisYearConfig <- function(lic_year,
 #'
 #' @export
 #'
-loadAnalysisConfig <- function(lic_year,
-                               month_name,
-                               year_config_filename = "year_config.yml",
-                               survey_config_filename = "survey_config.yml",
-                               irec_dir_root = getiRecAnalysisDir(),
-                               year_config = NULL) {
-
+loadAnalysisConfig <- function(
+  lic_year,
+  month_name,
+  year_config_filename = "year_config.yml",
+  survey_config_filename = "survey_config.yml",
+  irec_dir_root = getiRecAnalysisDir(),
+  year_config = NULL
+) {
   if (is.null(year_config)) {
-    year_config <- loadAnalysisYearConfig(lic_year, year_config_filename, irec_dir_root)
+    year_config <- loadAnalysisYearConfig(
+      lic_year,
+      year_config_filename,
+      irec_dir_root
+    )
   }
 
   ### Load Survey Month Configuration
-  survey_data_path <- getSurveyPath(month_name,
-                                    year_config$year_data_path,
-                                    year_config$annual_expire_date)
+  survey_data_path <- getSurveyPath(
+    month_name,
+    year_config$year_data_path,
+    year_config$annual_expire_date
+  )
 
   survey_config_filename <- path(survey_data_path, survey_config_filename)
+  if (!fs::file_exists(survey_config_filename)) {
+    stop(
+      glue::glue("No survey configuration file: {survey_config_filename}"),
+      call. = FALSE
+    )
+  }
   survey_config <- yaml.load_file(survey_config_filename)
   names(survey_config) <-
-    str_replace_all(names(survey_config),
-                    "[.]",
-                    "_")
+    str_replace_all(names(survey_config), "[.]", "_")
 
   config <- c(year_config, survey_config)
 
   config$survey_data_path <- survey_data_path
 
-  if(is.null(config$stamp_stratify)) {
+  # Salmon stamp stratification
+  if (is.null(config$stamp_stratify)) {
     config$stamp_stratify <- FALSE
-    addLogMessages("WARNING- 'stamp_stratify' not set in the config file, assume no salmon stamp stratification.")
+    addLogMessages(
+      "Salmon stamp stratification: Disabled (default; setting not specified)",
+      section = "Configuration",
+      level = "INFO"
+    )
   } else if (!is.logical(config$stamp_stratify)) {
-    stop(glue("Invalid stamp_stratify value ({config$stamp_stratify}), must be yes/no"))
+    stop(glue(
+      "Invalid stamp_stratify value ({config$stamp_stratify}), must be yes/no"
+    ))
   } else {
-    addLogMessages("Stamp stratify set to {config$stamp_stratify}")
+    stamp_status <- ifelse(config$stamp_stratify, "Enabled", "Disabled")
+    addLogMessages(
+      "Salmon stamp stratification: {stamp_status}",
+      section = "Configuration",
+      level = "INFO"
+    )
   }
 
-  if(is.null(config$period_stratify)) {
+  # Purchase period stratification
+  if (is.null(config$period_stratify)) {
     config$period_stratify <- FALSE
-    addLogMessages("WARNING- 'period_stratify' not set in the config file, assumed no period stratification.")
+    addLogMessages(
+      "Purchase period stratification: Disabled (default; setting not specified)",
+      section = "Configuration",
+      level = "INFO"
+    )
   } else if (!is.logical(config$period_stratify)) {
-    stop(glue("Invalid period_stratify value ({config$period_stratify}), must be yes/no"))
+    stop(glue(
+      "Invalid period_stratify value ({config$period_stratify}), must be yes/no"
+    ))
   } else {
-    addLogMessages("Period stratify set to {config$period_stratify}")
+    period_status <- ifelse(config$period_stratify, "Enabled", "Disabled")
+    addLogMessages(
+      "Purchase period stratification: {period_status}",
+      section = "Configuration",
+      level = "INFO"
+    )
   }
 
-  if(is.null(config$period_stratify_date)) {
+  # Purchase period stratification date
+  if (is.null(config$period_stratify_date)) {
     config$period_stratify_date <- as.Date(NA)
-    addLogMessages("WARNING- 'period_stratify_date' not set in the config file, assumed no early/late season stratification.")
+
+    if (isTRUE(config$period_stratify)) {
+      addLogMessages(
+        "Purchase period stratification is enabled, but no stratification date is specified.",
+        section = "Configuration",
+        level = "WARNING"
+      )
+    }
   } else {
-    if(config$period_stratify == FALSE) {
-      stop(glue("Can not specify a period_stratify_date with period_stratify not set to YES"))
+    if (config$period_stratify == FALSE) {
+      stop(glue(
+        "Can not specify a period_stratify_date with period_stratify not set to YES"
+      ))
     }
     config$period_stratify_date <- ymd(config$period_stratify_date)
-    addLogMessages("Period stratify date set to {config$period_stratify_date}")
+    addLogMessages(
+      "Purchase period stratification date: {config$period_stratify_date}",
+      section = "Configuration",
+      level = "INFO"
+    )
   }
 
   if (!is.null(config$analysis_pre_filename)) {
@@ -363,25 +530,31 @@ loadAnalysisConfig <- function(lic_year,
   survey_start_date <- config$survey_start_date
 
   config$analysis_result_filename <-
-    path(survey_data_path,
-         glue(survey_config$analysis_result_filename)) %>%
+    path(survey_data_path, glue(survey_config$analysis_result_filename)) %>%
     path_norm()
 
   config$survey_start_date <- ymd(config$survey_start_date)
-  config$survey_dates <- c(config$survey_start_date,
-                           config$survey_start_date + months(1, FALSE) - days(1))
+  config$survey_dates <- c(
+    config$survey_start_date,
+    config$survey_start_date + months(1, FALSE) - days(1)
+  )
 
-  if(!is.na(config$period_stratify_date)) {
-    if(config$period_stratify_date < getLicYearStartDate(config$annual_expire_date)){
+  if (!is.na(config$period_stratify_date)) {
+    if (
+      config$period_stratify_date <
+        getLicYearStartDate(config$annual_expire_date)
+    ) {
       stop("Period stratify date is before the licence year start date.")
     }
 
-    if(config$period_stratify_date > config$annual_expire_date){
+    if (config$period_stratify_date > config$annual_expire_date) {
       stop("Period stratify date is after the licence year end date.")
     }
   }
 
-  if (!is.null(config$ekos_filename) && is.null(config$survey_result_filename)) {
+  if (
+    !is.null(config$ekos_filename) && is.null(config$survey_result_filename)
+  ) {
     config$survey_result_filename <- config$ekos_filename
   }
 
@@ -413,7 +586,7 @@ loadAnalysisConfig <- function(lic_year,
 #' @export
 #'
 getLicenceYearText <- function(lic_year) {
-  return(str_c(lic_year, "-", (lic_year + 1) %% 100))
+  sprintf("%d-%02d", lic_year, (lic_year + 1) %% 100)
 }
 
 #' Get Survey Year Path
@@ -430,10 +603,8 @@ getLicenceYearText <- function(lic_year) {
 #'
 #'
 getSurveyYearPath <- function(lic_year, irec_dir_root = getiRecAnalysisDir()) {
-  year_data_path <-
-    path(irec_dir_root, glue("{lic_year} surveys")) %>%
-    path_abs()
-  return(year_data_path)
+  fs::path(irec_dir_root, glue::glue("{lic_year} surveys")) |>
+    fs::path_abs()
 }
 
 #' Get Survey Path
@@ -449,7 +620,6 @@ getSurveyYearPath <- function(lic_year, irec_dir_root = getiRecAnalysisDir()) {
 #' @importFrom lubridate month
 #'
 getSurveyPath <- function(month_name, year_data_path, annual_expire_date) {
-
   if (grepl(month_name, IArcSurveyName, ignore.case = TRUE)) {
     lic_month_idx <- 13
   } else {
@@ -457,7 +627,8 @@ getSurveyPath <- function(month_name, year_data_path, annual_expire_date) {
       month(annual_expire_date) %>%
       as.integer()
 
-    lic_month_idx <- which(grepl(month_name, month.name, ignore.case = TRUE)) - lic_year_month_cut
+    lic_month_idx <- which(grepl(month_name, month.name, ignore.case = TRUE)) -
+      lic_year_month_cut
     if (lic_month_idx < 1L) {
       lic_month_idx <- 12L + lic_month_idx
     }
@@ -470,7 +641,7 @@ getSurveyPath <- function(month_name, year_data_path, annual_expire_date) {
   return(survey_data_path)
 }
 
-
+# --- Truncation helper -------------------------------------------------------
 #' Get Truncated Text
 #'
 #' Provides a formatted chunk of text to display to the user by limiting output to the first
@@ -492,12 +663,24 @@ getSurveyPath <- function(month_name, year_data_path, annual_expire_date) {
 #' iRecAnalysisPkg::getTruncText(letters)
 #'
 getTruncText <- function(values, show_n = 10, collapse = "\n") {
-  text <- ""
-  text <- str_c(values[1:min(length(values), show_n)], collapse = collapse)
+  values <- as.character(values)
+
+  text <- paste(
+    utils::head(values, show_n),
+    collapse = collapse
+  )
+
   if (length(values) > show_n) {
-    text <- glue("{text}{collapse}...+{length(values) - show_n} more...")
+    text <- paste0(
+      text,
+      collapse,
+      "...+",
+      length(values) - show_n,
+      " more..."
+    )
   }
-  return(text)
+
+  text
 }
 
 
@@ -540,3 +723,45 @@ getiRecAnalysisDir <- function() {
   log_env <- .GlobalEnv
   return(log_env$IRecAnlysisDir)
 }
+
+# --- Survey key normalisation ------------------------------------------------
+
+#' Normalise a licence/survey identifier to a plain numeric-string key
+#'
+#' Strips surrounding whitespace, accepts plain 6- or 7-digit strings as-is,
+#' and extracts the first run of 6-7 digits from composite keys (e.g.
+#' "2014-31493" -> NA since no 6-7 digit run exists, "1025714" -> "1025714").
+#' Returns \code{NA_character_} for blank or unresolvable values.
+#'
+#' Supports both 6-digit keys (used in 2014-15 and earlier licence years)
+#' and 7-digit keys (used in 2015-16 and later licence years).
+#'
+#' @param x A character (or coercible) vector of raw IDs
+#' @return A character vector of normalised keys or \code{NA_character_}
+# makeSurveyKey <- function(x) {
+#   x <- trimws(as.character(x))
+#   x[x == ""] <- NA_character_
+#
+#   dplyr::case_when(
+#     stringr::str_detect(x, "^[0-9]{6,7}$") ~ x,                        # plain 6 or 7 digit key
+#     !is.na(stringr::str_extract(x, "[0-9]{6,7}")) ~
+#       stringr::str_extract(x, "[0-9]{6,7}"),                            # extract from composite key
+#     TRUE ~ NA_character_
+#   )
+# }
+
+makeSurveyKey <- function(x) {
+  x <- trimws(as.character(x))
+  x[x == ""] <- NA_character_
+
+  # remove all non-digits
+  digits <- stringr::str_replace_all(x, "[^0-9]", "")
+
+  dplyr::case_when(
+    stringr::str_detect(digits, "^[0-9]{6,8}$") ~ digits,
+    TRUE ~ NA_character_
+  )
+}
+
+#' @importFrom dplyr across all_of recode tibble
+NULL
