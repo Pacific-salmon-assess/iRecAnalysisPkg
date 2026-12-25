@@ -7,8 +7,9 @@
 getLogMessages()
 }
 \value{
-A tibble with the log messages as a column
+A tibble containing the analysis section,
+message severity and log message.
 }
 \description{
-Retrieve the global vector of vector log messages
+Retrieves the accumulated structured log messages.
 }

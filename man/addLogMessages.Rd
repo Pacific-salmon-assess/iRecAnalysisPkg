@@ -2,13 +2,20 @@
 % Please edit documentation in R/SurveyUtil.r
 \name{addLogMessages}
 \alias{addLogMessages}
-\title{Add Log Message}
+\title{Add Log Messages}
 \usage{
-addLogMessages(...)
+addLogMessages(..., section = "General", level = NULL)
 }
 \arguments{
-\item{...}{character string of the message, use curly brackets (braces) to input objects (glue notation)}
+\item{...}{Message fragments using glue notation.}
+
+\item{section}{Analysis section associated with the message.}
+
+\item{level}{Message severity. Supported values are INFO,
+WARNING and ERROR. If NULL, severity is inferred from
+the existing message prefix.}
 }
 \description{
-Add a vector of log messages to the global log message queue
+Adds one or more messages to the global log message queue.
+Supports existing logging calls and structured logging.
 }

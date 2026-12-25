@@ -10,38 +10,114 @@
 
 #' Clear Log Messages
 #'
-#' Clears the globally stored log message queue
+#' Clears the globally stored log message queue.
 #'
 clearLogMessages <- function() {
-  .GlobalEnv$LogMessageQueue <- character()
+  .GlobalEnv$LogMessageQueue <- dplyr::tibble(
+    section = character(),
+    level = character(),
+    log_messages = character()
+  )
+
+  invisible(NULL)
 }
 
-#' Add Log Message
+
+#' Add Log Messages
 #'
-#' Add a vector of log messages to the global log message queue
+#' Adds one or more messages to the global log message queue.
+#' Supports existing logging calls and structured logging.
 #'
-#' @param ... character string of the message, use curly brackets (braces) to input objects (glue notation)
+#' @param ... Message fragments using glue notation.
+#' @param section Analysis section associated with the message.
+#' @param level Message severity. Supported values are INFO,
+#'   WARNING and ERROR. If NULL, severity is inferred from
+#'   the existing message prefix.
 #'
-addLogMessages <- function(...) {
-  logMsg <- glue::glue(..., .sep = " ", .envir = parent.frame())
-  .GlobalEnv$LogMessageQueue <- c(
-    .GlobalEnv$LogMessageQueue,
-    as.character(logMsg)
+addLogMessages <- function(
+  ...,
+  section = "General",
+  level = NULL
+) {
+  # Format messages using the calling environment.
+
+  logMsg <- as.character(
+    glue::glue(
+      ...,
+      .sep = " ",
+      .envir = parent.frame()
+    )
   )
+
+  # Return without modifying the queue if no messages exist.
+
+  if (length(logMsg) == 0L) {
+    return(invisible(NULL))
+  }
+
+  # Initialize the structured queue when necessary.
+
+  if (!is.data.frame(.GlobalEnv$LogMessageQueue)) {
+    clearLogMessages()
+  }
+
+  # Infer severity for existing logging calls.
+
+  if (is.null(level)) {
+    message_level <- dplyr::case_when(
+      grepl(
+        "^\\s*WARNING\\b",
+        logMsg,
+        ignore.case = TRUE
+      ) ~ "WARNING",
+
+      grepl(
+        "^\\s*ERROR\\b",
+        logMsg,
+        ignore.case = TRUE
+      ) ~ "ERROR",
+
+      TRUE ~ "INFO"
+    )
+  } else {
+    message_level <- match.arg(
+      toupper(level),
+      c("INFO", "WARNING", "ERROR")
+    )
+  }
+
+  # Create structured log entries.
+
+  new_messages <- dplyr::tibble(
+    section = section,
+    level = message_level,
+    log_messages = logMsg
+  )
+
+  # Append messages while preserving their original order.
+
+  .GlobalEnv$LogMessageQueue <- dplyr::bind_rows(
+    .GlobalEnv$LogMessageQueue,
+    new_messages
+  )
+
+  invisible(NULL)
 }
+
 
 #' Get Log Messages
 #'
-#' Retrieve the global vector of vector log messages
+#' Retrieves the accumulated structured log messages.
 #'
-#' @return A tibble with the log messages as a column
-#'
-#' @importFrom dplyr tibble
+#' @return A tibble containing the analysis section,
+#'   message severity and log message.
 #'
 getLogMessages <- function() {
-  dplyr::tibble(
-    log_messages = as.character(.GlobalEnv$LogMessageQueue)
-  )
+  if (!is.data.frame(.GlobalEnv$LogMessageQueue)) {
+    clearLogMessages()
+  }
+
+  .GlobalEnv$LogMessageQueue
 }
 
 # --- Local (scoped) logger ---------------------------------------------------
@@ -370,37 +446,59 @@ loadAnalysisConfig <- function(
 
   config$survey_data_path <- survey_data_path
 
+  # Salmon stamp stratification
   if (is.null(config$stamp_stratify)) {
     config$stamp_stratify <- FALSE
     addLogMessages(
-      "WARNING- 'stamp_stratify' not set in the config file, assume no salmon stamp stratification."
+      "Salmon stamp stratification: Disabled (default; setting not specified)",
+      section = "Configuration",
+      level = "INFO"
     )
   } else if (!is.logical(config$stamp_stratify)) {
     stop(glue(
       "Invalid stamp_stratify value ({config$stamp_stratify}), must be yes/no"
     ))
   } else {
-    addLogMessages("Stamp stratify set to {config$stamp_stratify}")
+    stamp_status <- ifelse(config$stamp_stratify, "Enabled", "Disabled")
+    addLogMessages(
+      "Salmon stamp stratification: {stamp_status}",
+      section = "Configuration",
+      level = "INFO"
+    )
   }
 
+  # Purchase period stratification
   if (is.null(config$period_stratify)) {
     config$period_stratify <- FALSE
     addLogMessages(
-      "WARNING- 'period_stratify' not set in the config file, assumed no period stratification."
+      "Purchase period stratification: Disabled (default; setting not specified)",
+      section = "Configuration",
+      level = "INFO"
     )
   } else if (!is.logical(config$period_stratify)) {
     stop(glue(
       "Invalid period_stratify value ({config$period_stratify}), must be yes/no"
     ))
   } else {
-    addLogMessages("Period stratify set to {config$period_stratify}")
+    period_status <- ifelse(config$period_stratify, "Enabled", "Disabled")
+    addLogMessages(
+      "Purchase period stratification: {period_status}",
+      section = "Configuration",
+      level = "INFO"
+    )
   }
 
+  # Purchase period stratification date
   if (is.null(config$period_stratify_date)) {
     config$period_stratify_date <- as.Date(NA)
-    addLogMessages(
-      "WARNING- 'period_stratify_date' not set in the config file, assumed no early/late season stratification."
-    )
+
+    if (isTRUE(config$period_stratify)) {
+      addLogMessages(
+        "Purchase period stratification is enabled, but no stratification date is specified.",
+        section = "Configuration",
+        level = "WARNING"
+      )
+    }
   } else {
     if (config$period_stratify == FALSE) {
       stop(glue(
@@ -408,7 +506,11 @@ loadAnalysisConfig <- function(
       ))
     }
     config$period_stratify_date <- ymd(config$period_stratify_date)
-    addLogMessages("Period stratify date set to {config$period_stratify_date}")
+    addLogMessages(
+      "Purchase period stratification date: {config$period_stratify_date}",
+      section = "Configuration",
+      level = "INFO"
+    )
   }
 
   if (!is.null(config$analysis_pre_filename)) {
@@ -660,3 +762,6 @@ makeSurveyKey <- function(x) {
     TRUE ~ NA_character_
   )
 }
+
+#' @importFrom dplyr across all_of recode tibble
+NULL

@@ -22,14 +22,77 @@ runSingleMonthAnalysis <- function(
     stop(glue("The provided month {month_name} is invalid."))
   }
 
+  # -----------------------------------------------------------------------------
+  # Record basic analysis information
+  # -----------------------------------------------------------------------------
+
+  analysis_method <- if (lic_year < InstLicYearStart) {
+    "Pre/Post"
+  } else {
+    "Instantaneous"
+  }
+
+  addLogMessages(
+    "Licence year: {lic_year_txt}",
+    section = "Analysis",
+    level = "INFO"
+  )
+
+  addLogMessages(
+    "Survey month: {month_name}",
+    section = "Analysis",
+    level = "INFO"
+  )
+
+  addLogMessages(
+    "Estimation methodology: {analysis_method}",
+    section = "Analysis",
+    level = "INFO"
+  )
+
+  addLogMessages(
+    "Package version: {utils::packageVersion('iRecAnalysisPkg')}",
+    section = "Analysis",
+    level = "INFO"
+  )
+
+  addLogMessages(
+    "R session time zone: {Sys.timezone()}",
+    section = "Analysis",
+    level = "INFO"
+  )
+
   config <- loadAnalysisConfig(
     lic_year_txt,
     month_name,
     irec_dir_root = irec_dir_root
   )
+  # -----------------------------------------------------------------------------
+  # Record survey dates and input filenames
+  # -----------------------------------------------------------------------------
+
   addLogMessages(
-    "Reading survey response file: ",
-    basename(config$licence_filename)
+    "Survey start date: {config$survey_dates[1]}",
+    section = "Analysis",
+    level = "INFO"
+  )
+
+  addLogMessages(
+    "Survey end date: {config$survey_dates[2]}",
+    section = "Analysis",
+    level = "INFO"
+  )
+
+  addLogMessages(
+    "Survey response file: {basename(config$survey_result_filename)}",
+    section = "Input files",
+    level = "INFO"
+  )
+
+  addLogMessages(
+    "Reading NRLS licence file: {basename(config$licence_filename)}",
+    section = "Licence data",
+    level = "INFO"
   )
 
   elic_data <-

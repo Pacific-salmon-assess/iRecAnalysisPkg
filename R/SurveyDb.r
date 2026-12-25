@@ -1106,9 +1106,7 @@ prepareHalibutLengths <- function(survey_data, survey_start_date) {
         ~ !is.na(.x)
       )
     ) |>
-    dplyr::filter(
-      has_halibut_catch | has_halibut_length
-    )
+    dplyr::filter(has_halibut_catch)
 
   # Identify positive lengths without Halibut catch
   length_issues <- halibut_data |>

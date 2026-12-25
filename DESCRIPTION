@@ -1,6 +1,6 @@
 Package: iRecAnalysisPkg
 Title: Internet Recreational Effort and Catch Analysis Package
-Version: 1.1.6
+Version: 1.1.7
 Authors@R: c(
     person(given = "Nicholas",
            family = "Komick",

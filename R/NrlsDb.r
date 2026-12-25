@@ -313,13 +313,33 @@ loadNrlsLicenceFile <- function(
   if (file.exists(rds_filename)) {
     message("Reading licence data from RDS")
     lic_data <- readRDS(rds_filename)
+
+    addLogMessages(
+      "NRLS input file: {basename(rds_filename)} (RDS)",
+      section = "Licence preparation",
+      level = "INFO"
+    )
   } else {
     message("Reading licence data from CSV")
     lic_data <- readr::read_csv(
       licence_filename,
       show_col_types = FALSE
     )
+
+    addLogMessages(
+      "NRLS input file: {basename(licence_filename)} (CSV)",
+      section = "Licence preparation",
+      level = "INFO"
+    )
   }
+
+  original_licence_total <- nrow(lic_data)
+
+  addLogMessages(
+    "Original NRLS records: {original_licence_total}",
+    section = "Licence preparation",
+    level = "INFO"
+  )
 
   lic_data <-
     lic_data %>%
@@ -358,26 +378,55 @@ loadNrlsLicenceFile <- function(
   #fix licence records that have bad start dates.  This seems to only be
   # is term licences, so back calculate from expiry date.
 
+  # Preserve original dates for diagnostic comparisons only.
+  original_licence_dates <- lic_data |>
+    select(full_licence_id, start_date, expiry_date)
+
+  original_missing_purchase <- sum(is.na(lic_data$purchase_date))
+  original_missing_start <- sum(is.na(lic_data$start_date))
+  original_missing_expiry <- sum(is.na(lic_data$expiry_date))
+
+  addLogMessages(
+    "Originally missing purchase dates: {original_missing_purchase}",
+    section = "Licence dates",
+    level = if (original_missing_purchase > 0) "WARNING" else "INFO"
+  )
+
+  addLogMessages(
+    "Originally missing start dates: {original_missing_start}",
+    section = "Licence dates",
+    level = "INFO"
+  )
+
+  addLogMessages(
+    "Originally missing expiry dates: {original_missing_expiry}",
+    section = "Licence dates",
+    level = "INFO"
+  )
+
   bad_start_year_df <-
     lic_data |>
     filter(lubridate::year(start_date) < lic_year)
 
-  if (nrow(bad_start_year_df)) {
-    #check that there is no non-term licences with bad start dates
-    unfixed_start_year_df <-
-      bad_start_year_df |>
-      filter(is.na(term_length))
+  # Identify records targeted by historical start date reconstruction.
+  unfixed_start_year_df <-
+    bad_start_year_df |>
+    filter(is.na(term_length))
 
-    if (nrow(unfixed_start_year_df)) {
-      addLogMessages(
-        "ERROR - {nrow(unfixed_start_year_df)} licences currently are unfixed start dates."
-      )
-    }
+  historical_term_count <-
+    nrow(bad_start_year_df) - nrow(unfixed_start_year_df)
 
-    addLogMessages(
-      "WARNING - {nrow(bad_start_year_df) - nrow(unfixed_start_year_df)} licences had their start dates fixed."
-    )
-  }
+  addLogMessages(
+    "Term licence records with start year before licence year: {historical_term_count}",
+    section = "Licence dates",
+    level = if (historical_term_count > 0) "WARNING" else "INFO"
+  )
+
+  addLogMessages(
+    "Nonterm licence records with start year before licence year: {nrow(unfixed_start_year_df)}",
+    section = "Licence dates",
+    level = if (nrow(unfixed_start_year_df) > 0) "ERROR" else "INFO"
+  )
 
   lic_data <-
     lic_data |>
@@ -412,6 +461,18 @@ loadNrlsLicenceFile <- function(
   #can be purchased typically up to a month before the licence start date
   lic_pre_start_date <- lic_start_date - months(1)
 
+  purchase_dates_outside_range <- sum(
+    lic_data$purchase_date < lic_pre_start_date |
+      lic_data$purchase_date > lic_end_date,
+    na.rm = TRUE
+  )
+
+  addLogMessages(
+    "Purchase dates outside permitted range: {purchase_dates_outside_range}",
+    section = "Licence dates",
+    level = if (purchase_dates_outside_range > 0) "WARNING" else "INFO"
+  )
+
   #Licences on sale at most 1 month before licence year: lic_start_date - months(1)
   #If the licence purchase date is invalid (not in licence year), then set to NA and use the start date
   lic_data %<>%
@@ -429,11 +490,11 @@ loadNrlsLicenceFile <- function(
     tally(is.na(purchase_date)) %>%
     pull()
 
-  if (invalid_purchase_dates > 0) {
-    addLogMessages(
-      "WARNING - {invalid_purchase_dates} invalid purchase dates ignore (outside potential licence year)"
-    )
-  }
+  addLogMessages(
+    "Missing purchase dates after range validation: {invalid_purchase_dates}",
+    section = "Licence dates",
+    level = "INFO"
+  )
 
   invalid_stamp_dates <-
     lic_data %>%
@@ -444,10 +505,19 @@ loadNrlsLicenceFile <- function(
     ) %>%
     pull()
 
+  addLogMessages(
+    "Salmon stamp purchase dates outside permitted range: {invalid_stamp_dates}",
+    section = "Licence dates",
+    level = if (invalid_stamp_dates > 0) "WARNING" else "INFO"
+  )
+
   if (invalid_stamp_dates > 0) {
     addLogMessages(
-      "WARNING - {invalid_stamp_dates} invalid stamps start dates replaced (licence start date used if outside licence year)"
+      "Out of range salmon stamp purchase dates are replaced using the licence start date.",
+      section = "Licence dates",
+      level = "INFO"
     )
+
     lic_data %<>%
       mutate(
         stamp_purchase_date = case_when(
@@ -460,14 +530,26 @@ loadNrlsLicenceFile <- function(
   }
 
   all_lic_total <- nrow(lic_data)
+
+  unsold_licence_count <- sum(lic_data$fisher_id == 1, na.rm = TRUE)
+  missing_fisher_count <- sum(is.na(lic_data$fisher_id))
+
   lic_data %<>%
     filter(fisher_id != 1)
 
-  if (nrow(lic_data) < all_lic_total) {
-    addLogMessages(
-      "{all_lic_total - nrow(lic_data)} licences were dropped as unsold (fisher ID = 1)"
-    )
-  }
+  fisher_filter_removed <- all_lic_total - nrow(lic_data)
+
+  addLogMessages(
+    "Unsold licence records removed: {unsold_licence_count}",
+    section = "Licence preparation",
+    level = "INFO"
+  )
+
+  addLogMessages(
+    "Records removed with missing fisher IDs: {missing_fisher_count}",
+    section = "Licence preparation",
+    level = if (missing_fisher_count > 0) "WARNING" else "INFO"
+  )
 
   lic_data %<>%
     mutate(start_date = pmax(start_date, purchase_date, na.rm = TRUE))
@@ -480,24 +562,56 @@ loadNrlsLicenceFile <- function(
     )
 
   addLogMessages(
-    "Number of blank records in the licence file: {pull(blank_lic_lines)}"
+    "Records with missing or empty licence category codes before date filtering: {pull(blank_lic_lines)}",
+    section = "Licence preparation",
+    level = if (pull(blank_lic_lines) > 0) "WARNING" else "INFO"
   )
 
   full_lic_total <- nrow(lic_data)
+
+  missing_effective_start <- sum(is.na(lic_data$start_date))
+
+  start_outside_licence_year <- sum(
+    lic_data$start_date < lic_start_date |
+      lic_data$start_date > lic_end_date,
+    na.rm = TRUE
+  )
+
   lic_data <-
     filter(lic_data, lic_start_date <= start_date, start_date <= lic_end_date)
 
   drop_lic_total <- full_lic_total - nrow(lic_data)
-  if (drop_lic_total > 0) {
-    addLogMessages(
-      "WARNING: Removed {drop_lic_total} because the start date was not in the correct licence year"
-    )
-  }
+
+  addLogMessages(
+    "Records removed with missing effective start dates: {missing_effective_start}",
+    section = "Licence preparation",
+    level = if (missing_effective_start > 0) "WARNING" else "INFO"
+  )
+
+  addLogMessages(
+    "Records removed with effective start dates outside licence year: {start_outside_licence_year}",
+    section = "Licence preparation",
+    level = if (start_outside_licence_year > 0) "WARNING" else "INFO"
+  )
+
+  addLogMessages(
+    "Total records removed by licence year date filter: {drop_lic_total}",
+    section = "Licence preparation",
+    level = "INFO"
+  )
+
+  before_category_filter <- nrow(lic_data)
 
   lic_data <-
     filter(lic_data, !is.na(lic_type_cat_code) & lic_type_cat_code != "")
 
-  addLogMessages("Number of records in the licence file: {nrow(lic_data)}")
+  category_filter_removed <- before_category_filter - nrow(lic_data)
+
+  addLogMessages(
+    "Records removed with missing or empty licence category codes: {category_filter_removed}",
+    section = "Licence preparation",
+    level = if (category_filter_removed > 0) "WARNING" else "INFO"
+  )
 
   lic_data <-
     lic_data %>%
@@ -511,11 +625,20 @@ loadNrlsLicenceFile <- function(
     count(wt = res_status_chr == "F") %>%
     pull()
 
+  before_family_filter <- nrow(lic_data)
+
   if (family_lic_total > 0) {
-    addLogMessages("Number of family licences removed: {family_lic_total}")
     lic_data <-
       filter(lic_data, res_status_chr != "F")
   }
+
+  family_filter_removed <- before_family_filter - nrow(lic_data)
+
+  addLogMessages(
+    "Family licence records removed: {family_filter_removed}",
+    section = "Licence preparation",
+    level = "INFO"
+  )
 
   lic_data <-
     lic_data %>%
@@ -600,6 +723,195 @@ loadNrlsLicenceFile <- function(
 
   lic_data <-
     select(lic_data, -lic_type_chr)
+
+  # Reconcile record removals across all licence cleaning stages.
+
+  final_licence_total <- nrow(lic_data)
+
+  total_licences_removed <- original_licence_total - final_licence_total
+
+  accounted_removals <- fisher_filter_removed +
+    drop_lic_total +
+    category_filter_removed +
+    family_filter_removed
+
+  removal_difference <- total_licences_removed - accounted_removals
+
+  addLogMessages(
+    "Total NRLS licence records removed: {total_licences_removed}",
+    section = "Licence preparation",
+    level = "INFO"
+  )
+
+  addLogMessages(
+    "Final processed NRLS licence records: {final_licence_total}",
+    section = "Licence preparation",
+    level = "INFO"
+  )
+
+  addLogMessages(
+    "Licence record reconciliation difference: {removal_difference}",
+    section = "Licence preparation",
+    level = if (removal_difference != 0) "ERROR" else "INFO"
+  )
+
+  # Check final processed licence data quality.
+
+  final_licence_diagnostics <- c(
+    "Missing licence IDs" = sum(is.na(lic_data$licence_id)),
+
+    "Additional records with duplicate licence IDs" = sum(
+      duplicated(lic_data$licence_id) & !is.na(lic_data$licence_id)
+    ),
+
+    "Missing effective start dates" = sum(is.na(lic_data$start_date)),
+
+    "Missing effective expiry dates" = sum(is.na(lic_data$end_date)),
+
+    "Start dates after expiry" = sum(
+      lic_data$start_date > lic_data$end_date, na.rm = TRUE
+    ),
+
+    "Purchase dates after effective start" = sum(
+      lic_data$purchase_date > lic_data$start_date, na.rm = TRUE
+    )
+  )
+
+  addLogMessages(
+    "Unique nonmissing licence IDs: {dplyr::n_distinct(lic_data$licence_id, na.rm = TRUE)}",
+    section = "Licence quality",
+    level = "INFO"
+  )
+
+  addLogMessages(
+    "Missing purchase dates in retained licences: {sum(is.na(lic_data$purchase_date))}",
+    section = "Licence quality",
+    level = "INFO"
+  )
+
+  for (diagnostic_name in names(final_licence_diagnostics)) {
+
+    diagnostic_count <- final_licence_diagnostics[[diagnostic_name]]
+
+    addLogMessages(
+      "{diagnostic_name}: {diagnostic_count}",
+      section = "Licence quality",
+      level = if (diagnostic_count > 0) "WARNING" else "INFO"
+    )
+  }
+
+  # Compare original and final dates for retained licences.
+  # These diagnostics do not modify the processed licence data.
+
+  if (anyNA(original_licence_dates$full_licence_id) ||
+      anyNA(lic_data$full_licence_id) ||
+      anyDuplicated(original_licence_dates$full_licence_id) > 0L ||
+      anyDuplicated(lic_data$full_licence_id) > 0L) {
+
+    addLogMessages(
+      "Original date comparison skipped because licence identifiers are missing or duplicated.",
+      section = "Licence dates",
+      level = "WARNING"
+    )
+
+  } else {
+
+    original_index <- match(
+      lic_data$full_licence_id,
+      original_licence_dates$full_licence_id
+    )
+
+    if (anyNA(original_index)) {
+
+      addLogMessages(
+        "Original date comparison skipped because some retained licences could not be matched.",
+        section = "Licence dates",
+        level = "WARNING"
+      )
+
+    } else {
+
+      original_start <- original_licence_dates$start_date[original_index]
+      original_expiry <- original_licence_dates$expiry_date[original_index]
+
+      start_difference <- as.integer(lic_data$start_date - original_start)
+      expiry_difference <- as.integer(lic_data$end_date - original_expiry)
+
+      annual_records <- lic_data$licence_type == LicTypeAnnual
+      term_records <- lic_data$licence_type %in% LicTypeTerm
+
+      expected_duration <- case_when(
+        lic_data$licence_type == "1 Day" ~ 1L,
+        lic_data$licence_type == "3 Days" ~ 3L,
+        lic_data$licence_type == "5 Days" ~ 5L,
+        TRUE ~ NA_integer_
+      )
+
+      original_duration <- as.integer(original_expiry - original_start) + 1L
+      processed_duration <- as.integer(lic_data$end_date - lic_data$start_date) + 1L
+
+      annual_start_changed <- sum(
+        annual_records & start_difference != 0, na.rm = TRUE
+      )
+
+      term_start_changed <- sum(
+        term_records & start_difference != 0, na.rm = TRUE
+      )
+
+      term_expiry_changed <- sum(
+        term_records & expiry_difference != 0, na.rm = TRUE
+      )
+
+      term_duration_original_invalid <- sum(
+        term_records & original_duration != expected_duration, na.rm = TRUE
+      )
+
+      term_duration_final_invalid <- sum(
+        term_records & processed_duration != expected_duration, na.rm = TRUE
+      )
+
+      term_extreme_changes <- sum(
+        term_records & abs(start_difference) > 365, na.rm = TRUE
+      )
+
+      addLogMessages(
+        "Retained annual licence start dates adjusted: {annual_start_changed}",
+        section = "Licence dates",
+        level = "INFO"
+      )
+
+      addLogMessages(
+        "Retained term licence start dates adjusted: {term_start_changed}",
+        section = "Licence dates",
+        level = if (term_start_changed > 0) "WARNING" else "INFO"
+      )
+
+      addLogMessages(
+        "Retained term licence start dates adjusted by more than 365 days: {term_extreme_changes}",
+        section = "Licence dates",
+        level = if (term_extreme_changes > 0) "WARNING" else "INFO"
+      )
+
+      addLogMessages(
+        "Retained term licences with inconsistent original durations: {term_duration_original_invalid}",
+        section = "Licence dates",
+        level = if (term_duration_original_invalid > 0) "WARNING" else "INFO"
+      )
+
+      addLogMessages(
+        "Retained term licence expiry dates adjusted: {term_expiry_changed}",
+        section = "Licence dates",
+        level = "INFO"
+      )
+
+      addLogMessages(
+        "Remaining inconsistent term licence durations: {term_duration_final_invalid}",
+        section = "Licence dates",
+        level = if (term_duration_final_invalid > 0) "WARNING" else "INFO"
+      )
+
+    }
+  }
 
   return(lic_data)
 }
